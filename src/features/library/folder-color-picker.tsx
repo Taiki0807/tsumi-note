@@ -36,7 +36,14 @@ const DOT = 44;
 const PER_ROW = 5;
 const RING_GAP = 3;
 const RING_WIDTH = 2.5;
+/**
+ * How far the selection ring reaches outside a circle. The sheet's ScrollView clips to its bounds, so the rows keep
+ * at least this much side padding (design: 3) or an edge column's ring gets cut off.
+ */
+const RING_OUTSET = RING_GAP + RING_WIDTH;
 const BADGE = 22;
+/** The edit-mode × badge sits this far outside the circle's top-right corner. */
+const BADGE_OUTSET = 6;
 /** Footer slot (guide card / edit note) height, so the sheet does not jump when the card comes and goes. */
 const FOOTER_MIN_HEIGHT = 70;
 
@@ -57,7 +64,6 @@ export const HOLE = 26;
 export const PLUS_SIZE = 16;
 export const PLUS_STROKE = 1.6;
 const RAINBOW_SEGMENTS = 120;
-
 
 function lerpHex(a: string, b: string, t: number): string {
   const ch = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
@@ -122,24 +128,39 @@ export function FolderColorPicker({ value, onChange, myColors = [], onAddMyColor
   const canSave = ios && !editing && selectedCustom !== null && !myColors.includes(selectedCustom);
   const full = myColors.length >= MY_COLOR_LIMIT;
   const selectedTone = folderTone(value, colors, isDark);
-  const caption = { fontFamily: fontFamily.extraBold, fontSize: 12, lineHeight: 16, color: colors.textSecondary };
+  const caption = {
+    fontFamily: fontFamily.extraBold,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.textSecondary,
+  };
 
   const baseRows: (typeof FOLDER_PALETTE)[number][][] = [];
-  for (let i = 0; i < FOLDER_PALETTE.length; i += PER_ROW) baseRows.push(FOLDER_PALETTE.slice(i, i + PER_ROW));
+  for (let i = 0; i < FOLDER_PALETTE.length; i += PER_ROW)
+    baseRows.push(FOLDER_PALETTE.slice(i, i + PER_ROW));
 
   return (
     <View style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <Text style={{ fontFamily: fontFamily.extraBold, fontSize: 14, lineHeight: 20, color: colors.textPrimary }}>
+        <Text
+          style={{
+            fontFamily: fontFamily.extraBold,
+            fontSize: 14,
+            lineHeight: 20,
+            color: colors.textPrimary,
+          }}
+        >
           色
         </Text>
-        <Text style={{ fontFamily: fontFamily.extraBold, fontSize: 13, lineHeight: 18, color: selectedTone.icon }}>
+        <Text
+          style={{ fontFamily: fontFamily.extraBold, fontSize: 13, lineHeight: 18, color: selectedTone.icon }}
+        >
           {folderColorLabel(value)}
         </Text>
       </View>
 
       <Text style={caption}>基本の色</Text>
-      <View accessibilityRole="radiogroup" style={{ gap: 12, paddingHorizontal: 3 }}>
+      <View accessibilityRole="radiogroup" style={{ gap: 12, paddingHorizontal: RING_OUTSET }}>
         {baseRows.map((row, r) => (
           <View key={r} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             {row.map((entry) => (
@@ -160,7 +181,12 @@ export function FolderColorPicker({ value, onChange, myColors = [], onAddMyColor
       {ios && (
         <>
           <View
-            style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}
+            style={{
+              flexDirection: 'row',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginTop: 6,
+            }}
           >
             <Text style={caption}>マイカラー</Text>
             <Pressable
@@ -169,14 +195,26 @@ export function FolderColorPicker({ value, onChange, myColors = [], onAddMyColor
               hitSlop={12}
               onPress={() => setEditing((e) => !e)}
             >
-              <Text style={{ fontFamily: fontFamily.extraBold, fontSize: 13, lineHeight: 18, color: colors.primary }}>
+              <Text
+                style={{
+                  fontFamily: fontFamily.extraBold,
+                  fontSize: 13,
+                  lineHeight: 18,
+                  color: colors.primary,
+                }}
+              >
                 {editing ? '完了' : '編集'}
               </Text>
             </Pressable>
           </View>
           <View
             accessibilityRole="radiogroup"
-            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, paddingHorizontal: 3 }}
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              gap: 14,
+              paddingHorizontal: Math.max(RING_OUTSET, BADGE_OUTSET),
+            }}
           >
             {myColors.map((color, i) => (
               <View key={color}>
@@ -197,7 +235,7 @@ export function FolderColorPicker({ value, onChange, myColors = [], onAddMyColor
                     accessibilityLabel={`マイカラー ${i + 1}を削除`}
                     hitSlop={11}
                     onPress={() => onRemoveMyColor?.(color)}
-                    style={{ position: 'absolute', top: -6, right: -6 }}
+                    style={{ position: 'absolute', top: -BADGE_OUTSET, right: -BADGE_OUTSET }}
                   >
                     <RemoveBadge />
                   </Pressable>
@@ -355,11 +393,11 @@ function Swatch({ color, selected }: { color: string; selected: boolean }) {
         <View
           style={{
             position: 'absolute',
-            top: -(RING_GAP + RING_WIDTH),
-            left: -(RING_GAP + RING_WIDTH),
-            width: CELL + 2 * (RING_GAP + RING_WIDTH),
-            height: CELL + 2 * (RING_GAP + RING_WIDTH),
-            borderRadius: (CELL + 2 * (RING_GAP + RING_WIDTH)) / 2,
+            top: -RING_OUTSET,
+            left: -RING_OUTSET,
+            width: CELL + 2 * RING_OUTSET,
+            height: CELL + 2 * RING_OUTSET,
+            borderRadius: (CELL + 2 * RING_OUTSET) / 2,
             borderWidth: RING_WIDTH,
             borderColor: color,
           }}
