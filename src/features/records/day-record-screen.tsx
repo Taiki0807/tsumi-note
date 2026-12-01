@@ -1,13 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
-import { Pressable, Text, View, type HostInstance } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 
 import { Button } from '@/components/form-ui';
 import { Icon } from '@/components/icons';
 import { fontFamily, typography, useTheme } from '@/design';
 import { SettingsScaffold } from '@/features/settings/settings-ui';
 
-import { captureShareImage } from './capture-share-image';
+import { useShareCapture } from './capture-share-image';
 import { useFolderColors } from './folder-colors';
 import { formatClock, formatMinutes, formatMonthDay, formatSessionRange } from './manual-session';
 import { startOfLocalDay } from './records-logic';
@@ -39,7 +39,7 @@ export function DayRecordScreen() {
     backgroundColor: colors.surface,
   } as const;
 
-  const shareRef = useRef<HostInstance>(null);
+  const { frameRef: shareFrameRef, onLayout: onShareLayout, capture: captureShare } = useShareCapture();
   // No sessions → no model → the 共有 button is disabled and nothing is rendered off-screen.
   const shareModel = useMemo(
     () =>
@@ -59,11 +59,20 @@ export function DayRecordScreen() {
         <ShareButton
           accessibilityLabel="この日の記録を画像で共有"
           disabled={!shareModel}
-          capture={() => captureShareImage(shareRef)}
+          capture={captureShare}
           message={shareMessage}
         />
       }
-      overlay={shareModel && <DayShareImageView ref={shareRef} model={shareModel} colorFor={colorFor} />}
+      overlay={
+        shareModel && (
+          <DayShareImageView
+            ref={shareFrameRef}
+            onLayout={onShareLayout}
+            model={shareModel}
+            colorFor={colorFor}
+          />
+        )
+      }
     >
       {view && view.sessions.length > 0 && (
         <View style={{ ...card, gap: 14, padding: 20 }}>

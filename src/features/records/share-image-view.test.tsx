@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react-native';
+import { act, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 import { DayShareImageView, ShareImageView } from './share-image-view';
 import type { DayShareModel, ShareModel } from './share-model';
@@ -65,7 +66,12 @@ describe('share images (Figma 04 · App Store)', () => {
   });
 
   it('weekly without records shows the empty message', async () => {
-    await render(<ShareImageView model={{ ...week, folderRows: [], totalSeconds: 0, totalLabel: '0分' }} colorFor={colorFor} />);
+    await render(
+      <ShareImageView
+        model={{ ...week, folderRows: [], totalSeconds: 0, totalLabel: '0分' }}
+        colorFor={colorFor}
+      />,
+    );
     expect(text('この週の学習記録はまだありません')).toBeTruthy();
   });
 
@@ -82,7 +88,32 @@ describe('share images (Figma 04 · App Store)', () => {
   });
 
   it('daily without records shows the empty message', async () => {
-    await render(<DayShareImageView model={{ ...day, folderRows: [], totalSeconds: 0, totalLabel: '0分' }} colorFor={colorFor} />);
+    await render(
+      <DayShareImageView
+        model={{ ...day, folderRows: [], totalSeconds: 0, totalLabel: '0分' }}
+        colorFor={colorFor}
+      />,
+    );
     expect(text('この日の学習記録はまだありません')).toBeTruthy();
+  });
+});
+
+describe('share image background', () => {
+  it('is an absoluteFill box (all four edges at 0) so it covers the whole frame, margins included', async () => {
+    await render(<ShareImageView model={week} colorFor={colorFor} />);
+    const bg = screen.getByTestId('share-background', { includeHiddenElements: true });
+    expect(StyleSheet.flatten(bg.props.style)).toEqual(StyleSheet.absoluteFill);
+  });
+
+  it('draws the gradient at the frame size measured by onLayout and reports the layout to the caller', async () => {
+    const onLayout = jest.fn();
+    await render(<DayShareImageView model={day} colorFor={colorFor} onLayout={onLayout} />);
+    const frame = screen.getByTestId('share-background', { includeHiddenElements: true }).parent!;
+    const event = { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 523 } } };
+    await act(async () => frame.props.onLayout(event));
+    const svg = screen.getByTestId('share-background', { includeHiddenElements: true })
+      .children[0] as never as { props: Record<string, unknown> };
+    expect([svg.props.bbWidth, svg.props.bbHeight]).toEqual([360, 523]);
+    expect(onLayout).toHaveBeenCalledWith(event);
   });
 });

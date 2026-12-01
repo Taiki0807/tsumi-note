@@ -28,6 +28,7 @@ export function Button({
   disabled,
   flex,
   size = 'md',
+  hint,
 }: {
   label: string;
   onPress: () => void;
@@ -37,6 +38,7 @@ export function Button({
   size?: 'md' | 'sm';
   /** Share the row equally with a sibling button (Figma: 165pt each, gap 12). */
   flex?: boolean;
+  hint?: string;
 }) {
   const colors = useTheme();
   const primary = variant === 'primary';
@@ -44,6 +46,7 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityHint={hint}
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}

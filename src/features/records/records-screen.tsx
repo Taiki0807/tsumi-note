@@ -1,13 +1,13 @@
 import { router } from 'expo-router';
-import { useMemo, useRef } from 'react';
-import { Pressable, ScrollView, Text, View, type HostInstance } from 'react-native';
+import { useMemo } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { Icon } from '@/components/icons';
 import { fontFamily, layout, radius, shadow, typography, useTheme } from '@/design';
 
-import { captureShareImage } from './capture-share-image';
+import { useShareCapture } from './capture-share-image';
 import { useFolderColors } from './folder-colors';
 import {
   chartMaxHours,
@@ -253,7 +253,7 @@ export function RecordsScreen() {
       .map((f) => ({ folderId: f.id as string | null, name: f.name })),
     ...(usedFolderIds.has(null) ? [{ folderId: null, name: '未分類' }] : []),
   ];
-  const shareRef = useRef<HostInstance>(null);
+  const { frameRef: shareFrameRef, onLayout: onShareLayout, capture: captureShare } = useShareCapture();
   const shareModel = useMemo(
     () => (view ? buildShareModel({ record: view.record, folders: view.folders, folderId }) : null),
     [view, folderId],
@@ -316,7 +316,7 @@ export function RecordsScreen() {
         <ShareButton
           accessibilityLabel="グラフを画像で共有"
           disabled={!shareModel}
-          capture={() => captureShareImage(shareRef)}
+          capture={captureShare}
           message={shareMessage}
         />
         {/* Figma 02 › IconButton/記録を追加: 44pt primary-soft circle with a 22pt plus → 記録を追加 (02c). */}
@@ -639,7 +639,9 @@ export function RecordsScreen() {
           </View>
         )}
       </ScrollView>
-      {shareModel && <ShareImageView ref={shareRef} model={shareModel} colorFor={colorFor} />}
+      {shareModel && (
+        <ShareImageView ref={shareFrameRef} onLayout={onShareLayout} model={shareModel} colorFor={colorFor} />
+      )}
     </View>
   );
 }

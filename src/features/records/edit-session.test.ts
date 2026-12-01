@@ -82,3 +82,29 @@ describe('an edited record is reflected in the daily list and the weekly chart',
     expect(week.record.totalSeconds).toBe(1800);
   });
 });
+
+describe('a deleted record is a tombstone and disappears from every aggregate', () => {
+  it('sets deletedAt / updatedAt and is excluded from the daily list and the weekly chart', () => {
+    const { deps } = createTestDeps();
+    const repos = createRepositories(deps);
+    repos.studySessions.record({
+      id: 's1',
+      folderId: null,
+      startedAt: local(10, 28, 9, 0),
+      endedAt: local(10, 28, 10, 0),
+    });
+    repos.studySessions.record({
+      id: 's2',
+      folderId: null,
+      startedAt: local(10, 28, 11, 0),
+      endedAt: local(10, 28, 11, 30),
+    });
+    repos.studySessions.softDelete('s1');
+
+    expect(repos.studySessions.getById('s1')).toBeUndefined();
+    const day = loadDayRecord(repos, DAY);
+    expect(day.sessions).toHaveLength(1);
+    expect(day.totalSeconds).toBe(1800);
+    expect(loadWeeklyRecord(repos, startOfWeek(DAY)).record.totalSeconds).toBe(1800);
+  });
+});

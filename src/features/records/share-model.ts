@@ -9,13 +9,26 @@ import {
   type WeeklyRecord,
 } from './records-logic';
 
-/** Output image: 1080x1350 px (4:5, SNS friendly). The view is laid out in 360x450 pt and captured at 3x. */
+/** Output image: 1080 px wide; the height follows the content. The view is laid out in 360 pt width and captured at 3x. */
 export const SHARE_IMAGE = {
   pixelWidth: 1080,
-  pixelHeight: 1350,
   width: 360,
-  height: 450,
+  scale: 3,
 } as const;
+
+/** Laid-out size (pt) of the share frame, from its `onLayout`. */
+export type ShareFrameSize = { width: number; height: number };
+
+/**
+ * Pixel size of the captured image for the frame's laid-out size: both sides scaled by the same factor (3x),
+ * so the aspect ratio never changes. A 360 pt wide frame gives the 1080 px wide image.
+ */
+export function shareImagePixelSize(size: ShareFrameSize): { width: number; height: number } {
+  return {
+    width: Math.max(1, Math.round(size.width * SHARE_IMAGE.scale)),
+    height: Math.max(1, Math.round(size.height * SHARE_IMAGE.scale)),
+  };
+}
 
 /** Folder rows shown in the image; the rest is merged into 「その他」 so the layout never overflows. */
 export const MAX_SHARE_FOLDER_ROWS = 4;

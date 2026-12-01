@@ -97,6 +97,36 @@ describe('POST /external/v1/study-sessions', () => {
     expect((await pull(h, b)).filter((c) => c.entity === 'study_sessions')).toHaveLength(0);
   });
 
+  test('削除(Tombstone)済みの externalId を再送しても重複として扱い、復活させない', async () => {
+    const { h, a } = await setup();
+    const t = await createToken(h, a);
+    const input = session();
+    const first = await post(h, t.body.token, input);
+    expect(first.status).toBe(201);
+    const row = (await pull(h, a)).find((c) => c.entity === 'study_sessions')!;
+    const del = await h.request('/v1/sync/push', {
+      headers: { cookie: a },
+      body: {
+        changes: [
+          {
+            entity: 'study_sessions',
+            id: row.id,
+            opId: 'op-delete-1',
+            baseSeq: null,
+            data: { ...row.data, updated_at: row.data.updated_at + 1, deleted_at: row.data.updated_at + 1 },
+          },
+        ],
+      },
+    });
+    expect(del.status).toBe(200);
+    const again = await post(h, t.body.token, input);
+    expect(again.status).toBe(200);
+    expect(again.body.duplicate).toBe(true);
+    const rows = (await pull(h, a)).filter((c) => c.entity === 'study_sessions');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.data.deleted_at).not.toBeNull();
+  });
+
   test('同じ externalId の再送は重複しない(冪等)', async () => {
     const { h, a } = await setup();
     const t = await createToken(h, a);
