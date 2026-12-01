@@ -1,17 +1,17 @@
 import { ColorPicker, Host } from '@expo/ui/swift-ui';
 import { useState } from 'react';
-import { Alert, Platform, Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
-import { Button, ConfirmDeleteSheet } from '@/components/form-ui';
 import { Icon } from '@/components/icons';
 import {
   CUSTOM_COLOR_LABEL,
   FOLDER_PALETTE,
   fontFamily,
+  folderColorLabel,
   folderTone,
   normalizeHexColor,
-  typography,
+  radius,
   useTheme,
   useThemeName,
   type FolderColorValue,
@@ -21,24 +21,28 @@ import { MY_COLOR_LIMIT } from '@/domain/my-colors';
 type Props = {
   value: FolderColorValue;
   onChange: (key: FolderColorValue) => void;
-  /** マイカラー (`#RRGGBB`, newest first). The selected custom color is always shown first as a provisional swatch (not saved) even if missing here. */
+  /** マイカラー: colors saved explicitly (`#RRGGBB`, newest first). */
   myColors?: readonly string[];
-  /** マイカラー that live folders use: they cannot be removed. */
-  lockedColors?: readonly string[];
-  /** 「マイカラーに追加」: saves the selected unsaved custom color (replaces the oldest unused one at the limit). */
+  /** 「マイカラーに保存」: saves the selected unsaved custom color (replaces the oldest at the limit). */
   onAddMyColor?: (color: string) => void;
+  /** × in edit mode: removes without confirmation. Folder colors are not affected. */
   onRemoveMyColor?: (color: string) => void;
 };
 
 const FALLBACK_PICKER_COLOR = '#7C5CFC';
-/** Figma 12 › Swatch: 50pt cell, 40pt color circle; the selected cell gets a 2.5pt ring in its own color. */
-const CELL = 50;
-const DOT = 40;
+/** Design 12: 44pt color circles; the selected one gets a check, a 3pt gap and a 2.5pt ring in its own color. */
+const CELL = 44;
+const DOT = 44;
 const PER_ROW = 5;
+const RING_GAP = 3;
+const RING_WIDTH = 2.5;
+const BADGE = 22;
+/** Footer slot (guide card / edit note) height, so the sheet does not jump when the card comes and goes. */
+const FOOTER_MIN_HEIGHT = 70;
+
 /**
- * Figma 12 (node 197:515) › 色 › 「その他の色」: 50pt cell (no ring while unselected) > 40pt circle filled with an
- * ANGULAR gradient (start = 3 o'clock, clockwise; handles (0.5,0.5) (1,0.5) (0.5,1)) > 26pt center hole in the
- * surface color (variable 190:42). Stop positions are the Figma values.
+ * Figma 12 (node 197:515) › 色 › 「その他の色」 (adapted to 44pt): circle filled with an ANGULAR gradient (start = 3 o'clock,
+ * clockwise) > 26pt center hole in the surface color. Stop positions are the Figma values.
  */
 export const RAINBOW_STOPS: readonly { position: number; color: string }[] = [
   { position: 0, color: '#FF4D4D' },
@@ -53,6 +57,7 @@ export const HOLE = 26;
 export const PLUS_SIZE = 16;
 export const PLUS_STROKE = 1.6;
 const RAINBOW_SEGMENTS = 120;
+
 
 function lerpHex(a: string, b: string, t: number): string {
   const ch = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
@@ -96,201 +101,305 @@ function RainbowCircle({ holeColor }: { holeColor: string }) {
 }
 
 /**
- * Folder color choice (folder create / edit sheet), Figma 12 › 色: label 「色」, two rows of five 50pt
- * swatches spread across the width (12pt between rows). The selection is the colored ring; each swatch
- * keeps its name as the accessibility label (the name is also shown in the sheet's preview).
+ * Folder color choice (folder create / edit sheet), design 12 / 12b / 12c › 色: heading + selected name, 「基本の色」
+ * (5 columns), 「マイカラー」 (saved colors, an unsaved one, 「色を追加」), a save guide card and an edit mode with ×.
  */
-export function FolderColorPicker({
-  value,
-  onChange,
-  myColors = [],
-  lockedColors = [],
-  onAddMyColor,
-  onRemoveMyColor,
-}: Props) {
+export function FolderColorPicker({ value, onChange, myColors = [], onAddMyColor, onRemoveMyColor }: Props) {
   const colors = useTheme();
   const isDark = useThemeName() === 'dark';
-  const [removing, setRemoving] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   // The last color chosen with the system picker, kept (unsaved) until the sheet closes so other colors can be tried.
   const [provisional, setProvisional] = useState<string | null>(null);
-  const [added, setAdded] = useState<string | null>(null);
   const selectedCustom = normalizeHexColor(value);
   const ios = Platform.OS === 'ios';
-  // マイカラー are shown where the system picker is (iOS), like the 「その他の色」 cell itself.
+  // A custom color that is not saved yet (picked now, or the one an edited folder already has).
   const unsavedColor =
     provisional && !myColors.includes(provisional)
       ? provisional
       : selectedCustom && !myColors.includes(selectedCustom)
         ? selectedCustom
         : null;
-  const mine = !ios ? [] : unsavedColor ? [unsavedColor, ...myColors] : [...myColors];
-  // Button state: shown only for an unsaved custom color that is selected.
-  const canAdd = ios && selectedCustom !== null && !myColors.includes(selectedCustom);
+  const canSave = ios && !editing && selectedCustom !== null && !myColors.includes(selectedCustom);
   const full = myColors.length >= MY_COLOR_LIMIT;
-  const replaceable = myColors.some((c) => !lockedColors.includes(c));
-  const addDisabled = full && !replaceable;
-  type Cell =
-    | { kind: 'palette'; entry: (typeof FOLDER_PALETTE)[number] }
-    | { kind: 'mine'; color: string }
-    | { kind: 'custom' };
-  const cells: Cell[] = [
-    ...FOLDER_PALETTE.map((entry): Cell => ({ kind: 'palette', entry })),
-    ...mine.map((color): Cell => ({ kind: 'mine', color })),
-  ];
-  if (ios) cells.push({ kind: 'custom' });
-  const rows: Cell[][] = [];
-  for (let i = 0; i < cells.length; i += PER_ROW) rows.push(cells.slice(i, i + PER_ROW));
+  const selectedTone = folderTone(value, colors, isDark);
+  const caption = { fontFamily: fontFamily.extraBold, fontSize: 12, lineHeight: 16, color: colors.textSecondary };
 
-  const longPressMine = (color: string) => {
-    if (lockedColors.includes(color) || color === selectedCustom || color === unsavedColor) {
-      Alert.alert('この色は外せません', '選択中、またはフォルダーで使われている色です。');
-      return;
-    }
-    setRemoving(color);
-  };
+  const baseRows: (typeof FOLDER_PALETTE)[number][][] = [];
+  for (let i = 0; i < FOLDER_PALETTE.length; i += PER_ROW) baseRows.push(FOLDER_PALETTE.slice(i, i + PER_ROW));
 
   return (
     <View style={{ gap: 12 }}>
-      <Text style={{ fontFamily: fontFamily.extraBold, ...typography.label, color: colors.textPrimary }}>
-        色
-      </Text>
-      <View accessibilityRole="radiogroup" style={{ gap: 12 }}>
-        {rows.map((row, r) => (
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <Text style={{ fontFamily: fontFamily.extraBold, fontSize: 14, lineHeight: 20, color: colors.textPrimary }}>
+          色
+        </Text>
+        <Text style={{ fontFamily: fontFamily.extraBold, fontSize: 13, lineHeight: 18, color: selectedTone.icon }}>
+          {folderColorLabel(value)}
+        </Text>
+      </View>
+
+      <Text style={caption}>基本の色</Text>
+      <View accessibilityRole="radiogroup" style={{ gap: 12, paddingHorizontal: 3 }}>
+        {baseRows.map((row, r) => (
           <View key={r} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            {row.map((cell) => {
-              if (cell.kind === 'custom') {
-                return (
-                  <CustomColorCell
-                    key="custom"
-                    value={value}
-                    onChange={(hex) => {
-                      setProvisional(hex);
-                      setAdded(null);
-                      onChange(hex);
-                    }}
-                  />
-                );
-              }
-              if (cell.kind === 'mine') {
-                const unsaved = cell.color === unsavedColor;
-                const removable =
-                  !lockedColors.includes(cell.color) && cell.color !== selectedCustom && !unsaved;
-                return (
-                  <Pressable
-                    key={cell.color}
-                    accessibilityRole="radio"
-                    accessibilityLabel={`カスタムカラー ${cell.color}`}
-                    accessibilityHint={
-                      unsaved
-                        ? '未保存の色です。「マイカラーに追加」で保存できます'
-                        : removable
-                          ? '長押しでマイカラーから外せます'
-                          : '使用中のため外せません'
-                    }
-                    accessibilityState={{ selected: cell.color === selectedCustom }}
-                    onPress={() => onChange(cell.color as FolderColorValue)}
-                    onLongPress={() => longPressMine(cell.color)}
-                  >
-                    <Swatch
-                      color={folderTone(cell.color as FolderColorValue, colors, isDark).icon}
-                      selected={cell.color === selectedCustom}
-                    />
-                  </Pressable>
-                );
-              }
-              const entry = cell.entry;
-              return (
-                <Pressable
-                  key={entry.key}
-                  accessibilityRole="radio"
-                  accessibilityLabel={entry.label}
-                  accessibilityState={{ selected: entry.key === value }}
-                  onPress={() => onChange(entry.key)}
-                >
-                  <Swatch color={folderTone(entry.key, colors, isDark).icon} selected={entry.key === value} />
-                </Pressable>
-              );
-            })}
-            {/* Keeps a short last row aligned to the grid. */}
-            {Array.from({ length: PER_ROW - row.length }, (_, i) => (
-              <View key={`pad${i}`} style={{ width: CELL, height: CELL }} />
+            {row.map((entry) => (
+              <Pressable
+                key={entry.key}
+                accessibilityRole="radio"
+                accessibilityLabel={entry.label}
+                accessibilityState={{ selected: entry.key === value }}
+                onPress={() => onChange(entry.key)}
+              >
+                <Swatch color={folderTone(entry.key, colors, isDark).icon} selected={entry.key === value} />
+              </Pressable>
             ))}
           </View>
         ))}
       </View>
+
       {ios && (
-        // Fixed height so showing / hiding the button does not make the sheet jump.
-        <View style={{ minHeight: 58, gap: 4, alignItems: 'flex-start' }}>
-          {canAdd && selectedCustom ? (
-            <>
-              <Button
-                size="sm"
-                variant="secondary"
-                label="マイカラーに追加"
-                hint={full && replaceable ? 'いちばん古い色と入れ替わります' : undefined}
-                disabled={addDisabled}
-                onPress={() => {
-                  onAddMyColor?.(selectedCustom);
-                  setProvisional(null);
-                  setAdded(selectedCustom);
-                }}
-              />
-              {(full || addDisabled) && (
+        <>
+          <View
+            style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}
+          >
+            <Text style={caption}>マイカラー</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={editing ? '完了' : '編集'}
+              hitSlop={12}
+              onPress={() => setEditing((e) => !e)}
+            >
+              <Text style={{ fontFamily: fontFamily.extraBold, fontSize: 13, lineHeight: 18, color: colors.primary }}>
+                {editing ? '完了' : '編集'}
+              </Text>
+            </Pressable>
+          </View>
+          <View
+            accessibilityRole="radiogroup"
+            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, paddingHorizontal: 3 }}
+          >
+            {myColors.map((color, i) => (
+              <View key={color}>
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityLabel={`マイカラー ${i + 1}`}
+                  accessibilityState={{ selected: color === selectedCustom }}
+                  onPress={() => onChange(color as FolderColorValue)}
+                >
+                  <Swatch
+                    color={folderTone(color as FolderColorValue, colors, isDark).icon}
+                    selected={color === selectedCustom}
+                  />
+                </Pressable>
+                {editing && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`マイカラー ${i + 1}を削除`}
+                    hitSlop={11}
+                    onPress={() => onRemoveMyColor?.(color)}
+                    style={{ position: 'absolute', top: -6, right: -6 }}
+                  >
+                    <RemoveBadge />
+                  </Pressable>
+                )}
+              </View>
+            ))}
+            {!editing && unsavedColor && (
+              <View style={{ marginBottom: 16 }}>
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityLabel="カスタム(未保存)"
+                  accessibilityState={{ selected: unsavedColor === selectedCustom }}
+                  onPress={() => onChange(unsavedColor as FolderColorValue)}
+                >
+                  <Swatch
+                    color={folderTone(unsavedColor as FolderColorValue, colors, isDark).icon}
+                    selected={unsavedColor === selectedCustom}
+                  />
+                </Pressable>
                 <Text
+                  numberOfLines={1}
                   style={{
-                    fontFamily: fontFamily.regular,
-                    ...typography.caption,
+                    position: 'absolute',
+                    top: CELL + 2,
+                    left: -10,
+                    width: CELL + 20,
+                    textAlign: 'center',
+                    fontFamily: fontFamily.extraBold,
+                    fontSize: 10,
+                    lineHeight: 14,
                     color: colors.textSecondary,
                   }}
                 >
-                  {addDisabled
-                    ? '使用中の色だけなので、入れ替えられる色がありません'
-                    : 'いちばん古い色と入れ替わります'}
+                  未保存
                 </Text>
-              )}
-            </>
-          ) : (
-            selectedCustom !== null &&
-            added === selectedCustom && (
+              </View>
+            )}
+            {!editing && (
+              <CustomColorCell
+                value={value}
+                onChange={(hex) => {
+                  setProvisional(hex);
+                  onChange(hex);
+                }}
+              />
+            )}
+          </View>
+          <View style={{ minHeight: FOOTER_MIN_HEIGHT, marginTop: 2 }}>
+            {editing ? (
               <Text
-                accessibilityLiveRegion="polite"
-                style={{ fontFamily: fontFamily.bold, ...typography.caption, color: colors.textSecondary }}
+                style={{
+                  fontFamily: fontFamily.bold,
+                  fontSize: 12,
+                  lineHeight: 18,
+                  color: colors.textSecondary,
+                  marginTop: 2,
+                }}
               >
-                マイカラーに追加しました
+                × でマイカラーから消せます。この色を使っているフォルダーの色は変わりません。
               </Text>
-            )
-          )}
-        </View>
+            ) : (
+              canSave &&
+              selectedCustom && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    backgroundColor: colors.surfaceMuted,
+                    borderRadius: radius.md,
+                    paddingTop: 10,
+                    paddingRight: 10,
+                    paddingBottom: 10,
+                    paddingLeft: 14,
+                    marginTop: 12,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 22,
+                      height: 22,
+                      borderRadius: 11,
+                      backgroundColor: folderTone(selectedCustom as FolderColorValue, colors, isDark).icon,
+                    }}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={{
+                        fontFamily: fontFamily.extraBold,
+                        fontSize: 13,
+                        lineHeight: 18,
+                        color: colors.textPrimary,
+                      }}
+                    >
+                      この色を次も使う？
+                    </Text>
+                    <Text
+                      style={{
+                        fontFamily: fontFamily.bold,
+                        fontSize: 11,
+                        lineHeight: 16,
+                        color: colors.textSecondary,
+                      }}
+                    >
+                      {full
+                        ? 'いっぱいのため、いちばん古い色と入れ替わります'
+                        : '保存しなくても、このフォルダーには使えます'}
+                    </Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="マイカラーに保存"
+                    accessibilityHint={full ? 'いちばん古い色と入れ替わります' : undefined}
+                    hitSlop={4}
+                    onPress={() => {
+                      onAddMyColor?.(selectedCustom);
+                      setProvisional(null);
+                    }}
+                    style={{
+                      height: 36,
+                      paddingHorizontal: 14,
+                      borderRadius: radius.full,
+                      backgroundColor: colors.primary,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontFamily: fontFamily.extraBold,
+                        fontSize: 13,
+                        lineHeight: 18,
+                        color: colors.textOnPrimary,
+                      }}
+                    >
+                      マイカラーに保存
+                    </Text>
+                  </Pressable>
+                </View>
+              )
+            )}
+          </View>
+        </>
       )}
-      <ConfirmDeleteSheet
-        visible={removing !== null}
-        title="マイカラーから外しますか？"
-        message={`${removing ?? ''} を一覧から外します。この色を使っているフォルダーはありません。`}
-        confirmLabel="外す"
-        onCancel={() => setRemoving(null)}
-        onConfirm={() => {
-          if (removing) onRemoveMyColor?.(removing);
-          setRemoving(null);
-        }}
-      />
     </View>
   );
 }
 
+/** 44pt color circle. Selected: white check, then a 3pt gap and a 2.5pt ring in the same color. */
 function Swatch({ color, selected }: { color: string; selected: boolean }) {
+  return (
+    <View style={{ width: CELL, height: CELL, alignItems: 'center', justifyContent: 'center' }}>
+      {selected && (
+        <View
+          style={{
+            position: 'absolute',
+            top: -(RING_GAP + RING_WIDTH),
+            left: -(RING_GAP + RING_WIDTH),
+            width: CELL + 2 * (RING_GAP + RING_WIDTH),
+            height: CELL + 2 * (RING_GAP + RING_WIDTH),
+            borderRadius: (CELL + 2 * (RING_GAP + RING_WIDTH)) / 2,
+            borderWidth: RING_WIDTH,
+            borderColor: color,
+          }}
+        />
+      )}
+      <View
+        style={{
+          width: DOT,
+          height: DOT,
+          borderRadius: DOT / 2,
+          backgroundColor: color,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {selected && <Icon name="check" size={20} color="#FFFFFF" strokeWidth={2.6} />}
+      </View>
+    </View>
+  );
+}
+
+/** 22pt delete badge: ink circle, 2pt surface border, white × (10pt, stroke 2, round caps). */
+function RemoveBadge() {
+  const colors = useTheme();
   return (
     <View
       style={{
-        width: CELL,
-        height: CELL,
-        borderRadius: CELL / 2,
+        width: BADGE,
+        height: BADGE,
+        borderRadius: BADGE / 2,
+        backgroundColor: colors.textPrimary,
+        borderWidth: 2,
+        borderColor: colors.surface,
         alignItems: 'center',
         justifyContent: 'center',
-        borderWidth: selected ? 2.5 : 0,
-        borderColor: color,
       }}
     >
-      <View style={{ width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: color }} />
+      <Svg width={10} height={10} viewBox="0 0 10 10">
+        <Path d="M1.5 1.5L8.5 8.5M8.5 1.5L1.5 8.5" stroke="#FFFFFF" strokeWidth={2} strokeLinecap="round" />
+      </Svg>
     </View>
   );
 }

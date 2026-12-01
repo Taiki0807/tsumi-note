@@ -195,7 +195,6 @@ function FolderForm({
         value={color}
         onChange={setColor}
         myColors={myColors.myColors}
-        lockedColors={myColors.lockedColors}
         onAddMyColor={myColors.addMyColor}
         onRemoveMyColor={myColors.removeMyColor}
       />

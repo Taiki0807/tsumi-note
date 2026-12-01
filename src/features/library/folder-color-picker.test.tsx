@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
-import { Alert } from 'react-native';
-
 import {
   FolderColorPicker,
   HOLE,
@@ -21,47 +19,6 @@ jest.mock('@expo/ui/swift-ui', () => {
     return <View />;
   };
   return { Host: View, ColorPicker };
-});
-
-// reanimated を使う実の確認シートは jest では読み込めないため、単純な代替に置き換える
-jest.mock('@/components/form-ui', () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { Pressable, Text, View } = require('react-native');
-  const Button = ({
-    label,
-    onPress,
-    disabled,
-    hint,
-  }: {
-    label: string;
-    onPress: () => void;
-    disabled?: boolean;
-    hint?: string;
-  }) => (
-    <Pressable accessibilityRole="button" accessibilityHint={hint} disabled={disabled} onPress={onPress}>
-      <Text>{label}</Text>
-    </Pressable>
-  );
-  return {
-    Button,
-    ConfirmDeleteSheet: ({
-      visible,
-      confirmLabel = '削除する',
-      onCancel,
-      onConfirm,
-    }: {
-      visible: boolean;
-      confirmLabel?: string;
-      onCancel: () => void;
-      onConfirm: () => void;
-    }) =>
-      visible ? (
-        <View>
-          <Button label="キャンセル" onPress={onCancel} />
-          <Button label={confirmLabel} onPress={onConfirm} />
-        </View>
-      ) : null,
-  };
 });
 
 jest.mock('react-native', () => {
@@ -98,181 +55,146 @@ describe('FolderColorPicker 「その他の色」', () => {
   it('selected custom color: shown as a マイカラー swatch (selected); the + cell stays unselected', async () => {
     await render(<FolderColorPicker value="#112233" onChange={() => undefined} />);
     expect(screen.getByTestId('rainbow-circle')).toBeTruthy();
-    const mine = screen.getByRole('radio', { name: 'カスタムカラー #112233' });
+    const mine = screen.getByRole('radio', { name: 'カスタム(未保存)' });
     expect(mine.props.accessibilityState).toEqual({ selected: true });
     const cell = screen.getByRole('radio', { name: 'その他の色（カスタム）' });
     expect(cell.props.accessibilityState).toEqual({ selected: false });
   });
 });
 
-describe('FolderColorPicker マイカラー', () => {
-  const noop = () => undefined;
+describe('FolderColorPicker 基本の色', () => {
+  it('lays out the 10 palette colors in 5 columns; the selected one is a radio with selected state', async () => {
+    await render(<FolderColorPicker value="warning" onChange={() => undefined} />);
+    const radios = screen.getAllByRole('radio');
+    // 10 palette + the + cell (no マイカラー yet)
+    expect(radios).toHaveLength(11);
+    expect(radios[1]!.props.accessibilityLabel).toBe('オレンジ');
+    expect(radios[1]!.props.accessibilityState).toEqual({ selected: true });
+    expect(radios[0]!.props.accessibilityState).toEqual({ selected: false });
+    expect(screen.getByText('基本の色')).toBeTruthy();
+    expect(screen.getAllByText('オレンジ')).toHaveLength(1);
+  });
+});
 
-  it('lists every my color after the palette, with radio role, label, selection and hint', async () => {
+describe('FolderColorPicker マイカラー', () => {
+  it('lists saved colors as 「マイカラー N」 radios after the palette', async () => {
     const onChange = jest.fn();
     await render(<FolderColorPicker value="#222222" onChange={onChange} myColors={['#111111', '#222222']} />);
     const radios = screen.getAllByRole('radio');
-    // 10 palette + 2 my colors + the + cell
     expect(radios).toHaveLength(13);
-    expect(radios[10]!.props.accessibilityLabel).toBe('カスタムカラー #111111');
-    expect(radios[12]!.props.accessibilityLabel).toBe('その他の色（カスタム）');
-    expect(radios[10]!.props.accessibilityState).toEqual({ selected: false });
-    expect(radios[10]!.props.accessibilityHint).toBe('長押しでマイカラーから外せます');
+    expect(radios[10]!.props.accessibilityLabel).toBe('マイカラー 1');
+    expect(radios[11]!.props.accessibilityLabel).toBe('マイカラー 2');
     expect(radios[11]!.props.accessibilityState).toEqual({ selected: true });
+    expect(radios[10]!.props.accessibilityState).toEqual({ selected: false });
     await fireEvent.press(radios[10]!);
     expect(onChange).toHaveBeenCalledWith('#111111');
+    // saved + selected: no unsaved label, no guide card
+    expect(screen.queryByText('未保存')).toBeNull();
+    expect(screen.queryByText('マイカラーに保存')).toBeNull();
   });
 
-  it('long press asks for confirmation, then removes the color', async () => {
+  it('colors folders use are not added automatically (only saved ones show)', async () => {
+    await render(<FolderColorPicker value="primary" onChange={() => undefined} myColors={[]} />);
+    expect(screen.queryByLabelText(/マイカラー \d/)).toBeNull();
+  });
+
+  it('編集 shows × badges and the note, hides 色を追加 and the unsaved color; × removes at once; 完了 returns', async () => {
     const onRemove = jest.fn();
-    await render(
-      <FolderColorPicker value="primary" onChange={noop} myColors={['#111111']} onRemoveMyColor={onRemove} />,
-    );
-    await fireEvent(screen.getByRole('radio', { name: 'カスタムカラー #111111' }), 'longPress');
-    expect(onRemove).not.toHaveBeenCalled();
-    await fireEvent.press(await screen.findByText('外す'));
-    expect(onRemove).toHaveBeenCalledWith('#111111');
-  });
-
-  it('cancelling the confirmation keeps the color', async () => {
-    const onRemove = jest.fn();
-    await render(
-      <FolderColorPicker value="primary" onChange={noop} myColors={['#111111']} onRemoveMyColor={onRemove} />,
-    );
-    await fireEvent(screen.getByRole('radio', { name: 'カスタムカラー #111111' }), 'longPress');
-    await fireEvent.press(await screen.findByText('キャンセル'));
-    expect(onRemove).not.toHaveBeenCalled();
-  });
-
-  it('colors used by folders (or selected) cannot be removed: an alert, no confirmation', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
-    const onRemove = jest.fn();
-    await render(
-      <FolderColorPicker
-        value="primary"
-        onChange={noop}
-        myColors={['#111111']}
-        lockedColors={['#111111']}
-        onRemoveMyColor={onRemove}
-      />,
-    );
-    const cell = screen.getByRole('radio', { name: 'カスタムカラー #111111' });
-    expect(cell.props.accessibilityHint).toBe('使用中のため外せません');
-    await fireEvent(cell, 'longPress');
-    expect(alert).toHaveBeenCalled();
-    expect(screen.queryByText('外す')).toBeNull();
-    expect(onRemove).not.toHaveBeenCalled();
-    alert.mockRestore();
-  });
-});
-
-describe('FolderColorPicker 仮のスウォッチ', () => {
-  it('shows one provisional swatch first among my colors while dragging, and never saves', async () => {
-    const onChange = jest.fn();
-    const { rerender } = await render(
-      <FolderColorPicker value="primary" onChange={onChange} myColors={['#111111']} />,
-    );
-    for (const hex of ['#AA0000FF', '#AA1100FF', '#AA2200FF']) {
-      await act(async () => mockPickerChange.current?.(hex));
-    }
-    // The picker reports each value through onChange only (no persistence callback exists).
-    expect(onChange).toHaveBeenCalledTimes(3);
-    expect(onChange).toHaveBeenLastCalledWith('#AA2200');
-    await rerender(<FolderColorPicker value="#AA2200" onChange={onChange} myColors={['#111111']} />);
-    const radios = screen.getAllByRole('radio');
-    // 10 palette + provisional + #111111 + the + cell
-    expect(radios).toHaveLength(13);
-    expect(radios[10]!.props.accessibilityLabel).toBe('カスタムカラー #AA2200');
-    expect(radios[10]!.props.accessibilityState).toEqual({ selected: true });
-    expect(radios[11]!.props.accessibilityLabel).toBe('カスタムカラー #111111');
-  });
-
-  it('long-pressing the provisional swatch does not open the remove sheet', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
-    const onRemove = jest.fn();
-    await render(<FolderColorPicker value="#AA2200" onChange={() => undefined} onRemoveMyColor={onRemove} />);
-    await fireEvent(screen.getByLabelText('カスタムカラー #AA2200'), 'longPress');
-    expect(alert).toHaveBeenCalled();
-    expect(onRemove).not.toHaveBeenCalled();
-    alert.mockRestore();
-  });
-});
-
-describe('FolderColorPicker マイカラーに追加', () => {
-  const noop = () => undefined;
-  const twelve = Array.from({ length: 12 }, (_, i) => `#0000${(i + 16).toString(16).toUpperCase()}0`);
-
-  it('keeps the provisional swatch after tapping another color and returns to it on tap', async () => {
-    function Host() {
-      const [v, setV] = useState<string>('primary');
-      return <FolderColorPicker value={v as never} onChange={(k) => setV(k)} myColors={['#111111']} />;
-    }
-    await render(<Host />);
-    await act(async () => mockPickerChange.current?.('#AA2200FF'));
-    await act(async () => mockPickerChange.current?.('#AA3300FF'));
-    expect(screen.getAllByLabelText(/カスタムカラー #AA/)).toHaveLength(1);
-    await fireEvent.press(screen.getByLabelText('カスタムカラー #111111'));
-    const prov = screen.getByLabelText('カスタムカラー #AA3300');
-    expect(prov.props.accessibilityState).toEqual({ selected: false });
-    expect(prov.props.accessibilityHint).toContain('未保存');
-    await fireEvent.press(prov);
-    expect(screen.getByLabelText('カスタムカラー #AA3300').props.accessibilityState).toEqual({
-      selected: true,
-    });
-  });
-
-  it('shows the button only for an unsaved selected custom color; saving hides it', async () => {
-    const onAdd = jest.fn();
-    function Host() {
-      const [v, setV] = useState<string>('primary');
-      const [saved, setSaved] = useState<string[]>(['#111111']);
-      return (
-        <FolderColorPicker
-          value={v as never}
-          onChange={(k) => setV(k)}
-          myColors={saved}
-          onAddMyColor={(c) => {
-            onAdd(c);
-            setSaved((p) => [c, ...p]);
-          }}
-        />
-      );
-    }
-    await render(<Host />);
-    expect(screen.queryByText('マイカラーに追加')).toBeNull();
-    await fireEvent.press(screen.getByLabelText('カスタムカラー #111111'));
-    expect(screen.queryByText('マイカラーに追加')).toBeNull();
-    await act(async () => mockPickerChange.current?.('#AA2200FF'));
-    await fireEvent.press(screen.getByText('マイカラーに追加'));
-    expect(onAdd).toHaveBeenCalledWith('#AA2200');
-    expect(screen.queryByText('マイカラーに追加')).toBeNull();
-    expect(screen.getByText('マイカラーに追加しました')).toBeTruthy();
-    expect(screen.getAllByLabelText('カスタムカラー #AA2200')).toHaveLength(1);
-  });
-
-  it('at the limit: notes the replacement and hints it', async () => {
-    await render(
-      <FolderColorPicker value="#AA2200" onChange={noop} myColors={twelve} onAddMyColor={jest.fn()} />,
-    );
-    expect(screen.getByText('いちばん古い色と入れ替わります')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'マイカラーに追加' }).props.accessibilityHint).toBe(
-      'いちばん古い色と入れ替わります',
-    );
-  });
-
-  it('at the limit with every color in use: the button is disabled with a reason', async () => {
-    const onAdd = jest.fn();
     await render(
       <FolderColorPicker
         value="#AA2200"
-        onChange={noop}
-        myColors={twelve}
-        lockedColors={twelve}
-        onAddMyColor={onAdd}
+        onChange={() => undefined}
+        myColors={['#111111', '#222222']}
+        onRemoveMyColor={onRemove}
       />,
     );
-    await fireEvent.press(screen.getByText('マイカラーに追加'));
-    expect(onAdd).not.toHaveBeenCalled();
-    expect(screen.getByText('使用中の色だけなので、入れ替えられる色がありません')).toBeTruthy();
+    expect(screen.getByText('未保存')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: '編集' }));
+    expect(screen.getByRole('button', { name: '完了' })).toBeTruthy();
+    expect(screen.getByText(/× でマイカラーから消せます/)).toBeTruthy();
+    expect(screen.queryByText('未保存')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'その他の色（カスタム）' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'マイカラー 2を削除' }));
+    expect(onRemove).toHaveBeenCalledWith('#222222');
+    await fireEvent.press(screen.getByRole('button', { name: '完了' }));
+    expect(screen.queryByRole('button', { name: 'マイカラー 1を削除' })).toBeNull();
+    expect(screen.getByRole('radio', { name: 'その他の色（カスタム）' })).toBeTruthy();
+  });
+
+  it('long press does nothing (the confirmation sheet was replaced by edit mode)', async () => {
+    const onRemove = jest.fn();
+    await render(
+      <FolderColorPicker value="primary" onChange={() => undefined} myColors={['#111111']} onRemoveMyColor={onRemove} />,
+    );
+    await fireEvent(screen.getByRole('radio', { name: 'マイカラー 1' }), 'longPress');
+    expect(onRemove).not.toHaveBeenCalled();
+  });
+});
+
+describe('FolderColorPicker 未保存の色', () => {
+  function Host({ initial = 'primary', saved = ['#111111'], onAdd = jest.fn(), onChangeSpy = jest.fn() }) {
+    const [v, setV] = useState<string>(initial);
+    const [list, setList] = useState<string[]>(saved);
+    return (
+      <FolderColorPicker
+        value={v as never}
+        onChange={(k) => {
+          onChangeSpy(k);
+          setV(k);
+        }}
+        myColors={list}
+        onAddMyColor={(c) => {
+          onAdd(c);
+          setList((p) => [c, ...p.filter((x) => x !== c)].slice(0, 12));
+        }}
+      />
+    );
+  }
+
+  it('picking shows one unsaved swatch + the guide card; it stays after tapping other colors', async () => {
+    const onChangeSpy = jest.fn();
+    await render(<Host onChangeSpy={onChangeSpy} />);
+    expect(screen.queryByText('この色を次も使う？')).toBeNull();
+    for (const hex of ['#AA0000FF', '#AA1100FF', '#AA2200FF']) {
+      await act(async () => mockPickerChange.current?.(hex));
+    }
+    expect(screen.getAllByLabelText('カスタム(未保存)')).toHaveLength(1);
+    expect(screen.getByText('未保存')).toBeTruthy();
+    expect(screen.getByText('この色を次も使う？')).toBeTruthy();
+    expect(screen.getByText('保存しなくても、このフォルダーには使えます')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('マイカラー 1'));
+    expect(screen.getByLabelText('カスタム(未保存)').props.accessibilityState).toEqual({ selected: false });
+    expect(screen.queryByText('この色を次も使う？')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('カスタム(未保存)'));
+    expect(onChangeSpy).toHaveBeenLastCalledWith('#AA2200');
+    expect(screen.getByText('この色を次も使う？')).toBeTruthy();
+  });
+
+  it('a custom color of an edited folder that is not saved shows as unsaved with the card', async () => {
+    await render(<Host initial="#ABCDEF" saved={[]} />);
+    expect(screen.getByLabelText('カスタム(未保存)').props.accessibilityState).toEqual({ selected: true });
+    expect(screen.getByText('マイカラーに保存')).toBeTruthy();
+  });
+
+  it('マイカラーに保存 saves at the front; card and 未保存 disappear', async () => {
+    const onAdd = jest.fn();
+    await render(<Host onAdd={onAdd} />);
+    await act(async () => mockPickerChange.current?.('#AA2200FF'));
+    await fireEvent.press(screen.getByRole('button', { name: 'マイカラーに保存' }));
+    expect(onAdd).toHaveBeenCalledWith('#AA2200');
+    expect(screen.queryByText('未保存')).toBeNull();
+    expect(screen.queryByText('この色を次も使う？')).toBeNull();
+    const radios = screen.getAllByRole('radio');
+    expect(radios[10]!.props.accessibilityLabel).toBe('マイカラー 1');
+    expect(radios[10]!.props.accessibilityState).toEqual({ selected: true });
+  });
+
+  it('at the limit the guide text changes and the button hints the replacement', async () => {
+    const twelve = Array.from({ length: 12 }, (_, i) => `#0000${(i + 16).toString(16).toUpperCase()}0`);
+    await render(<Host initial="#AA2200" saved={twelve} />);
+    expect(screen.getByText('いっぱいのため、いちばん古い色と入れ替わります')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'マイカラーに保存' }).props.accessibilityHint).toBe(
+      'いちばん古い色と入れ替わります',
+    );
   });
 });
