@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Alert, Platform, Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
-import { ConfirmDeleteSheet } from '@/components/form-ui';
+import { Button, ConfirmDeleteSheet } from '@/components/form-ui';
 import { Icon } from '@/components/icons';
 import {
   CUSTOM_COLOR_LABEL,
@@ -16,6 +16,7 @@ import {
   useThemeName,
   type FolderColorValue,
 } from '@/design';
+import { MY_COLOR_LIMIT } from '@/domain/my-colors';
 
 type Props = {
   value: FolderColorValue;
@@ -24,6 +25,8 @@ type Props = {
   myColors?: readonly string[];
   /** マイカラー that live folders use: they cannot be removed. */
   lockedColors?: readonly string[];
+  /** 「マイカラーに追加」: saves the selected unsaved custom color (replaces the oldest unused one at the limit). */
+  onAddMyColor?: (color: string) => void;
   onRemoveMyColor?: (color: string) => void;
 };
 
@@ -102,19 +105,30 @@ export function FolderColorPicker({
   onChange,
   myColors = [],
   lockedColors = [],
+  onAddMyColor,
   onRemoveMyColor,
 }: Props) {
   const colors = useTheme();
   const isDark = useThemeName() === 'dark';
   const [removing, setRemoving] = useState<string | null>(null);
+  // The last color chosen with the system picker, kept (unsaved) until the sheet closes so other colors can be tried.
+  const [provisional, setProvisional] = useState<string | null>(null);
+  const [added, setAdded] = useState<string | null>(null);
   const selectedCustom = normalizeHexColor(value);
   const ios = Platform.OS === 'ios';
   // マイカラー are shown where the system picker is (iOS), like the 「その他の色」 cell itself.
-  const mine = !ios
-    ? []
-    : selectedCustom && !myColors.includes(selectedCustom)
-      ? [selectedCustom, ...myColors]
-      : [...myColors];
+  const unsavedColor =
+    provisional && !myColors.includes(provisional)
+      ? provisional
+      : selectedCustom && !myColors.includes(selectedCustom)
+        ? selectedCustom
+        : null;
+  const mine = !ios ? [] : unsavedColor ? [unsavedColor, ...myColors] : [...myColors];
+  // Button state: shown only for an unsaved custom color that is selected.
+  const canAdd = ios && selectedCustom !== null && !myColors.includes(selectedCustom);
+  const full = myColors.length >= MY_COLOR_LIMIT;
+  const replaceable = myColors.some((c) => !lockedColors.includes(c));
+  const addDisabled = full && !replaceable;
   type Cell =
     | { kind: 'palette'; entry: (typeof FOLDER_PALETTE)[number] }
     | { kind: 'mine'; color: string }
@@ -128,7 +142,7 @@ export function FolderColorPicker({
   for (let i = 0; i < cells.length; i += PER_ROW) rows.push(cells.slice(i, i + PER_ROW));
 
   const longPressMine = (color: string) => {
-    if (lockedColors.includes(color) || color === selectedCustom) {
+    if (lockedColors.includes(color) || color === selectedCustom || color === unsavedColor) {
       Alert.alert('この色は外せません', '選択中、またはフォルダーで使われている色です。');
       return;
     }
@@ -149,19 +163,29 @@ export function FolderColorPicker({
                   <CustomColorCell
                     key="custom"
                     value={value}
-                    onChange={onChange}
+                    onChange={(hex) => {
+                      setProvisional(hex);
+                      setAdded(null);
+                      onChange(hex);
+                    }}
                   />
                 );
               }
               if (cell.kind === 'mine') {
-                const removable = !lockedColors.includes(cell.color) && cell.color !== selectedCustom;
+                const unsaved = cell.color === unsavedColor;
+                const removable =
+                  !lockedColors.includes(cell.color) && cell.color !== selectedCustom && !unsaved;
                 return (
                   <Pressable
                     key={cell.color}
                     accessibilityRole="radio"
                     accessibilityLabel={`カスタムカラー ${cell.color}`}
                     accessibilityHint={
-                      removable ? '長押しでマイカラーから外せます' : '使用中のため外せません'
+                      unsaved
+                        ? '未保存の色です。「マイカラーに追加」で保存できます'
+                        : removable
+                          ? '長押しでマイカラーから外せます'
+                          : '使用中のため外せません'
                     }
                     accessibilityState={{ selected: cell.color === selectedCustom }}
                     onPress={() => onChange(cell.color as FolderColorValue)}
@@ -194,6 +218,50 @@ export function FolderColorPicker({
           </View>
         ))}
       </View>
+      {ios && (
+        // Fixed height so showing / hiding the button does not make the sheet jump.
+        <View style={{ minHeight: 58, gap: 4, alignItems: 'flex-start' }}>
+          {canAdd && selectedCustom ? (
+            <>
+              <Button
+                size="sm"
+                variant="secondary"
+                label="マイカラーに追加"
+                hint={full && replaceable ? 'いちばん古い色と入れ替わります' : undefined}
+                disabled={addDisabled}
+                onPress={() => {
+                  onAddMyColor?.(selectedCustom);
+                  setProvisional(null);
+                  setAdded(selectedCustom);
+                }}
+              />
+              {(full || addDisabled) && (
+                <Text
+                  style={{
+                    fontFamily: fontFamily.regular,
+                    ...typography.caption,
+                    color: colors.textSecondary,
+                  }}
+                >
+                  {addDisabled
+                    ? '使用中の色だけなので、入れ替えられる色がありません'
+                    : 'いちばん古い色と入れ替わります'}
+                </Text>
+              )}
+            </>
+          ) : (
+            selectedCustom !== null &&
+            added === selectedCustom && (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={{ fontFamily: fontFamily.bold, ...typography.caption, color: colors.textSecondary }}
+              >
+                マイカラーに追加しました
+              </Text>
+            )
+          )}
+        </View>
+      )}
       <ConfirmDeleteSheet
         visible={removing !== null}
         title="マイカラーから外しますか？"

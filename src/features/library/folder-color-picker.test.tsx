@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { Alert } from 'react-native';
@@ -26,12 +27,23 @@ jest.mock('@expo/ui/swift-ui', () => {
 jest.mock('@/components/form-ui', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { Pressable, Text, View } = require('react-native');
-  const Button = ({ label, onPress }: { label: string; onPress: () => void }) => (
-    <Pressable accessibilityRole="button" onPress={onPress}>
+  const Button = ({
+    label,
+    onPress,
+    disabled,
+    hint,
+  }: {
+    label: string;
+    onPress: () => void;
+    disabled?: boolean;
+    hint?: string;
+  }) => (
+    <Pressable accessibilityRole="button" accessibilityHint={hint} disabled={disabled} onPress={onPress}>
       <Text>{label}</Text>
     </Pressable>
   );
   return {
+    Button,
     ConfirmDeleteSheet: ({
       visible,
       confirmLabel = '削除する',
@@ -183,5 +195,84 @@ describe('FolderColorPicker 仮のスウォッチ', () => {
     expect(alert).toHaveBeenCalled();
     expect(onRemove).not.toHaveBeenCalled();
     alert.mockRestore();
+  });
+});
+
+describe('FolderColorPicker マイカラーに追加', () => {
+  const noop = () => undefined;
+  const twelve = Array.from({ length: 12 }, (_, i) => `#0000${(i + 16).toString(16).toUpperCase()}0`);
+
+  it('keeps the provisional swatch after tapping another color and returns to it on tap', async () => {
+    function Host() {
+      const [v, setV] = useState<string>('primary');
+      return <FolderColorPicker value={v as never} onChange={(k) => setV(k)} myColors={['#111111']} />;
+    }
+    await render(<Host />);
+    await act(async () => mockPickerChange.current?.('#AA2200FF'));
+    await act(async () => mockPickerChange.current?.('#AA3300FF'));
+    expect(screen.getAllByLabelText(/カスタムカラー #AA/)).toHaveLength(1);
+    await fireEvent.press(screen.getByLabelText('カスタムカラー #111111'));
+    const prov = screen.getByLabelText('カスタムカラー #AA3300');
+    expect(prov.props.accessibilityState).toEqual({ selected: false });
+    expect(prov.props.accessibilityHint).toContain('未保存');
+    await fireEvent.press(prov);
+    expect(screen.getByLabelText('カスタムカラー #AA3300').props.accessibilityState).toEqual({
+      selected: true,
+    });
+  });
+
+  it('shows the button only for an unsaved selected custom color; saving hides it', async () => {
+    const onAdd = jest.fn();
+    function Host() {
+      const [v, setV] = useState<string>('primary');
+      const [saved, setSaved] = useState<string[]>(['#111111']);
+      return (
+        <FolderColorPicker
+          value={v as never}
+          onChange={(k) => setV(k)}
+          myColors={saved}
+          onAddMyColor={(c) => {
+            onAdd(c);
+            setSaved((p) => [c, ...p]);
+          }}
+        />
+      );
+    }
+    await render(<Host />);
+    expect(screen.queryByText('マイカラーに追加')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('カスタムカラー #111111'));
+    expect(screen.queryByText('マイカラーに追加')).toBeNull();
+    await act(async () => mockPickerChange.current?.('#AA2200FF'));
+    await fireEvent.press(screen.getByText('マイカラーに追加'));
+    expect(onAdd).toHaveBeenCalledWith('#AA2200');
+    expect(screen.queryByText('マイカラーに追加')).toBeNull();
+    expect(screen.getByText('マイカラーに追加しました')).toBeTruthy();
+    expect(screen.getAllByLabelText('カスタムカラー #AA2200')).toHaveLength(1);
+  });
+
+  it('at the limit: notes the replacement and hints it', async () => {
+    await render(
+      <FolderColorPicker value="#AA2200" onChange={noop} myColors={twelve} onAddMyColor={jest.fn()} />,
+    );
+    expect(screen.getByText('いちばん古い色と入れ替わります')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'マイカラーに追加' }).props.accessibilityHint).toBe(
+      'いちばん古い色と入れ替わります',
+    );
+  });
+
+  it('at the limit with every color in use: the button is disabled with a reason', async () => {
+    const onAdd = jest.fn();
+    await render(
+      <FolderColorPicker
+        value="#AA2200"
+        onChange={noop}
+        myColors={twelve}
+        lockedColors={twelve}
+        onAddMyColor={onAdd}
+      />,
+    );
+    await fireEvent.press(screen.getByText('マイカラーに追加'));
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(screen.getByText('使用中の色だけなので、入れ替えられる色がありません')).toBeTruthy();
   });
 });

@@ -130,8 +130,6 @@ function FolderForm({
   const submit = () => {
     try {
       onSubmit(name, color);
-      // Only the confirmed custom color is remembered, once (palette keys are not).
-      if (normalizeHexColor(color)) myColors.addMyColor(color);
       onClose();
     } catch (e) {
       if (e instanceof ValidationError) setError(e.message);
@@ -198,6 +196,7 @@ function FolderForm({
         onChange={setColor}
         myColors={myColors.myColors}
         lockedColors={myColors.lockedColors}
+        onAddMyColor={myColors.addMyColor}
         onRemoveMyColor={myColors.removeMyColor}
       />
       <View style={{ flexDirection: 'row', gap: 12 }}>
