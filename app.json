@@ -16,7 +16,7 @@
         "CFBundleLocalizations": ["ja"],
         "LSApplicationCategoryType": "public.app-category.education"
       },
-      "buildNumber": "7"
+      "buildNumber": "8"
     },
     "web": {
       "bundler": "metro",
