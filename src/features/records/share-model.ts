@@ -16,9 +16,18 @@ export const SHARE_IMAGE = {
   scale: 3,
 } as const;
 
-/** Pixel height of the captured image for a measured view height (pt). */
-export function shareImagePixelHeight(heightPt: number): number {
-  return Math.max(1, Math.round(heightPt * SHARE_IMAGE.scale));
+/** Laid-out size (pt) of the share frame, from its `onLayout`. */
+export type ShareFrameSize = { width: number; height: number };
+
+/**
+ * Pixel size of the captured image for the frame's laid-out size: both sides scaled by the same factor (3x),
+ * so the aspect ratio never changes. A 360 pt wide frame gives the 1080 px wide image.
+ */
+export function shareImagePixelSize(size: ShareFrameSize): { width: number; height: number } {
+  return {
+    width: Math.max(1, Math.round(size.width * SHARE_IMAGE.scale)),
+    height: Math.max(1, Math.round(size.height * SHARE_IMAGE.scale)),
+  };
 }
 
 /** Folder rows shown in the image; the rest is merged into 「その他」 so the layout never overflows. */

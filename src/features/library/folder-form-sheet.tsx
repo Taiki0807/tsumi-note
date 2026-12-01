@@ -20,6 +20,7 @@ import {
 import { isBlank, ValidationError } from '@/domain/validation';
 
 import { FolderColorPicker } from './folder-color-picker';
+import { useMyColors } from './use-my-colors';
 
 type Props = {
   visible: boolean;
@@ -116,6 +117,7 @@ function FolderForm({
   const editing = initialName !== undefined;
   const [name, setName] = useState(initialName ?? '');
   const repos = useRepositories();
+  const myColors = useMyColors();
   // Create mode preselects the first palette color no live folder uses yet.
   const [color, setColor] = useState<FolderColorValue>(() =>
     editing
@@ -189,7 +191,14 @@ function FolderForm({
           </Text>
         )}
       </View>
-      <FolderColorPicker value={color} onChange={setColor} />
+      <FolderColorPicker
+        value={color}
+        onChange={setColor}
+        myColors={myColors.myColors}
+        lockedColors={myColors.lockedColors}
+        onAddMyColor={myColors.addMyColor}
+        onRemoveMyColor={myColors.removeMyColor}
+      />
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <Button label="キャンセル" variant="secondary" onPress={onClose} flex />
         <Button label={editing ? '保存' : submitLabel} onPress={submit} disabled={isBlank(name)} flex />

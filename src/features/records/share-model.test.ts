@@ -1,5 +1,11 @@
 import { buildWeeklyRecord } from './records-logic';
-import { buildShareModel, formatDuration, MAX_SHARE_FOLDER_ROWS, SHARE_IMAGE, shareImagePixelHeight } from './share-model';
+import {
+  buildShareModel,
+  formatDuration,
+  MAX_SHARE_FOLDER_ROWS,
+  SHARE_IMAGE,
+  shareImagePixelSize,
+} from './share-model';
 
 const weekStart = new Date(2026, 8, 7).getTime(); // Mon 9/7
 const at = (dayOffset: number, hour = 10) => new Date(2026, 8, 7 + dayOffset, hour).getTime();
@@ -78,13 +84,17 @@ describe('buildShareModel', () => {
   });
 });
 
-describe('shareImagePixelHeight', () => {
-  it('keeps the 1080px width and scales the measured height by 3', () => {
+describe('shareImagePixelSize', () => {
+  it('scales width and height by the same 3x factor (360pt → 1080px), keeping the aspect ratio', () => {
     expect(SHARE_IMAGE.pixelWidth).toBe(1080);
-    expect(shareImagePixelHeight(300)).toBe(900);
-    expect(shareImagePixelHeight(412.4)).toBe(1237);
+    expect(shareImagePixelSize({ width: 360, height: 300 })).toEqual({ width: 1080, height: 900 });
+    for (const height of [412, 523.67, 640, 701.33]) {
+      const px = shareImagePixelSize({ width: 360, height });
+      expect(px.width).toBe(1080);
+      expect(px.width / px.height).toBeCloseTo(360 / height, 2);
+    }
   });
   it('never returns less than 1px', () => {
-    expect(shareImagePixelHeight(0)).toBe(1);
+    expect(shareImagePixelSize({ width: 0, height: 0 })).toEqual({ width: 1, height: 1 });
   });
 });

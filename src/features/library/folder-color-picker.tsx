@@ -1,7 +1,9 @@
 import { ColorPicker, Host } from '@expo/ui/swift-ui';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Alert, Platform, Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
+import { ConfirmDeleteSheet } from '@/components/form-ui';
 import { Icon } from '@/components/icons';
 import {
   CUSTOM_COLOR_LABEL,
@@ -18,6 +20,13 @@ import {
 type Props = {
   value: FolderColorValue;
   onChange: (key: FolderColorValue) => void;
+  /** マイカラー (`#RRGGBB`, newest first). The selected custom color is always shown even if missing here. */
+  myColors?: readonly string[];
+  /** マイカラー that live folders use: they cannot be removed. */
+  lockedColors?: readonly string[];
+  /** Called with a color newly chosen in the system picker (before `onChange`). */
+  onAddMyColor?: (color: string) => void;
+  onRemoveMyColor?: (color: string) => void;
 };
 
 const FALLBACK_PICKER_COLOR = '#7C5CFC';
@@ -55,7 +64,8 @@ export function rainbowColorAt(position: number): string {
   const p = Math.min(1, Math.max(0, position));
   for (let i = 1; i < RAINBOW_STOPS.length; i++) {
     const [prev, next] = [RAINBOW_STOPS[i - 1]!, RAINBOW_STOPS[i]!];
-    if (p <= next.position) return lerpHex(prev.color, next.color, (p - prev.position) / (next.position - prev.position));
+    if (p <= next.position)
+      return lerpHex(prev.color, next.color, (p - prev.position) / (next.position - prev.position));
   }
   return RAINBOW_STOPS[RAINBOW_STOPS.length - 1]!.color;
 }
@@ -89,23 +99,89 @@ function RainbowCircle({ holeColor }: { holeColor: string }) {
  * swatches spread across the width (12pt between rows). The selection is the colored ring; each swatch
  * keeps its name as the accessibility label (the name is also shown in the sheet's preview).
  */
-export function FolderColorPicker({ value, onChange }: Props) {
+export function FolderColorPicker({
+  value,
+  onChange,
+  myColors = [],
+  lockedColors = [],
+  onAddMyColor,
+  onRemoveMyColor,
+}: Props) {
   const colors = useTheme();
   const isDark = useThemeName() === 'dark';
-  const cells: ('custom' | (typeof FOLDER_PALETTE)[number])[] = [...FOLDER_PALETTE];
-  if (Platform.OS === 'ios') cells.push('custom');
-  const rows: (typeof cells)[] = [];
+  const [removing, setRemoving] = useState<string | null>(null);
+  const selectedCustom = normalizeHexColor(value);
+  const ios = Platform.OS === 'ios';
+  // マイカラー are shown where the system picker is (iOS), like the 「その他の色」 cell itself.
+  const mine = !ios
+    ? []
+    : selectedCustom && !myColors.includes(selectedCustom)
+      ? [selectedCustom, ...myColors]
+      : [...myColors];
+  type Cell =
+    | { kind: 'palette'; entry: (typeof FOLDER_PALETTE)[number] }
+    | { kind: 'mine'; color: string }
+    | { kind: 'custom' };
+  const cells: Cell[] = [
+    ...FOLDER_PALETTE.map((entry): Cell => ({ kind: 'palette', entry })),
+    ...mine.map((color): Cell => ({ kind: 'mine', color })),
+  ];
+  if (ios) cells.push({ kind: 'custom' });
+  const rows: Cell[][] = [];
   for (let i = 0; i < cells.length; i += PER_ROW) rows.push(cells.slice(i, i + PER_ROW));
+
+  const longPressMine = (color: string) => {
+    if (lockedColors.includes(color) || color === selectedCustom) {
+      Alert.alert('この色は外せません', '選択中、またはフォルダーで使われている色です。');
+      return;
+    }
+    setRemoving(color);
+  };
+
   return (
     <View style={{ gap: 12 }}>
-      <Text style={{ fontFamily: fontFamily.extraBold, ...typography.label, color: colors.textPrimary }}>色</Text>
+      <Text style={{ fontFamily: fontFamily.extraBold, ...typography.label, color: colors.textPrimary }}>
+        色
+      </Text>
       <View accessibilityRole="radiogroup" style={{ gap: 12 }}>
         {rows.map((row, r) => (
           <View key={r} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            {row.map((entry) =>
-              entry === 'custom' ? (
-                <CustomColorCell key="custom" value={value} onChange={onChange} />
-              ) : (
+            {row.map((cell) => {
+              if (cell.kind === 'custom') {
+                return (
+                  <CustomColorCell
+                    key="custom"
+                    value={value}
+                    onChange={(hex) => {
+                      onAddMyColor?.(hex);
+                      onChange(hex);
+                    }}
+                  />
+                );
+              }
+              if (cell.kind === 'mine') {
+                const removable = !lockedColors.includes(cell.color) && cell.color !== selectedCustom;
+                return (
+                  <Pressable
+                    key={cell.color}
+                    accessibilityRole="radio"
+                    accessibilityLabel={`カスタムカラー ${cell.color}`}
+                    accessibilityHint={
+                      removable ? '長押しでマイカラーから外せます' : '使用中のため外せません'
+                    }
+                    accessibilityState={{ selected: cell.color === selectedCustom }}
+                    onPress={() => onChange(cell.color as FolderColorValue)}
+                    onLongPress={() => longPressMine(cell.color)}
+                  >
+                    <Swatch
+                      color={folderTone(cell.color as FolderColorValue, colors, isDark).icon}
+                      selected={cell.color === selectedCustom}
+                    />
+                  </Pressable>
+                );
+              }
+              const entry = cell.entry;
+              return (
                 <Pressable
                   key={entry.key}
                   accessibilityRole="radio"
@@ -115,8 +191,8 @@ export function FolderColorPicker({ value, onChange }: Props) {
                 >
                   <Swatch color={folderTone(entry.key, colors, isDark).icon} selected={entry.key === value} />
                 </Pressable>
-              ),
-            )}
+              );
+            })}
             {/* Keeps a short last row aligned to the grid. */}
             {Array.from({ length: PER_ROW - row.length }, (_, i) => (
               <View key={`pad${i}`} style={{ width: CELL, height: CELL }} />
@@ -124,6 +200,17 @@ export function FolderColorPicker({ value, onChange }: Props) {
           </View>
         ))}
       </View>
+      <ConfirmDeleteSheet
+        visible={removing !== null}
+        title="マイカラーから外しますか？"
+        message={`${removing ?? ''} を一覧から外します。この色を使っているフォルダーはありません。`}
+        confirmLabel="外す"
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => {
+          if (removing) onRemoveMyColor?.(removing);
+          setRemoving(null);
+        }}
+      />
     </View>
   );
 }
@@ -148,7 +235,8 @@ function Swatch({ color, selected }: { color: string; selected: boolean }) {
 
 /**
  * 「その他の色」: drawn in React Native; the iOS standard `ColorPicker` (SwiftUI, no opacity) sits
- * invisibly on top and receives the tap that opens the system picker. Selected: filled with the chosen color.
+ * invisibly on top and receives the tap that opens the system picker. A chosen color becomes a マイカラー swatch
+ * (it is the selected one), so this cell always stays the rainbow + button and is never selected itself.
  */
 function CustomColorCell({ value, onChange }: Props) {
   const colors = useTheme();
@@ -161,20 +249,21 @@ function CustomColorCell({ value, onChange }: Props) {
       accessibilityRole="radio"
       accessibilityLabel={`その他の色（${CUSTOM_COLOR_LABEL}）`}
       accessibilityHint="タップするとカラーピッカーが開きます"
-      accessibilityState={{ selected: custom !== null }}
+      accessibilityState={{ selected: false }}
       style={{ width: CELL, height: CELL }}
     >
-      {custom ? (
-        <Swatch color={tone.icon} selected />
-      ) : (
-        <View style={{ width: CELL, height: CELL, alignItems: 'center', justifyContent: 'center' }}>
-          <RainbowCircle holeColor={colors.surface} />
-          {/* Figma 423:1229 Icon/plus: 16pt box centered in the cell, 1.6pt round stroke (= 2.4 in the 24 viewBox), variable 190:46 (textPrimary). */}
-          <View style={{ position: 'absolute' }} testID="rainbow-plus">
-            <Icon name="plus" size={PLUS_SIZE} color={colors.textPrimary} strokeWidth={PLUS_STROKE * (24 / PLUS_SIZE)} />
-          </View>
+      <View style={{ width: CELL, height: CELL, alignItems: 'center', justifyContent: 'center' }}>
+        <RainbowCircle holeColor={colors.surface} />
+        {/* Figma 423:1229 Icon/plus: 16pt box centered in the cell, 1.6pt round stroke (= 2.4 in the 24 viewBox), variable 190:46 (textPrimary). */}
+        <View style={{ position: 'absolute' }} testID="rainbow-plus">
+          <Icon
+            name="plus"
+            size={PLUS_SIZE}
+            color={colors.textPrimary}
+            strokeWidth={PLUS_STROKE * (24 / PLUS_SIZE)}
+          />
         </View>
-      )}
+      </View>
       <View style={{ position: 'absolute', width: CELL, height: CELL, opacity: 0.02 }}>
         <Host style={{ width: CELL, height: CELL }}>
           <ColorPicker

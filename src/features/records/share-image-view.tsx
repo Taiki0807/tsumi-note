@@ -1,11 +1,17 @@
-import { forwardRef, type ReactNode } from 'react';
-import { Text, View, type HostInstance } from 'react-native';
+import { forwardRef, useState, type ReactNode } from 'react';
+import { StyleSheet, Text, View, type HostInstance, type LayoutChangeEvent } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { AppIcon } from '@/components/app-icon';
 import { fontFamily } from '@/design';
 
-import { formatDuration, SHARE_IMAGE, type DayShareModel, type ShareFolderRow, type ShareModel } from './share-model';
+import {
+  formatDuration,
+  SHARE_IMAGE,
+  type DayShareModel,
+  type ShareFolderRow,
+  type ShareModel,
+} from './share-model';
 
 type ColorFor = (folderId: string | null) => string;
 
@@ -36,24 +42,27 @@ const CARD_SHADOW = {
   shadowRadius: u(60) / 2,
 } as const;
 
-/** Background: Figma linear gradient (handles (-0.12, 0.16) → (0.68, 0.76)) with two faint white glows. */
-function Background() {
+/**
+ * Background: Figma linear gradient (handles (-0.12, 0.16) → (0.68, 0.76)).
+ * It fills the whole frame including the 72px outer margin: an `absoluteFill` box (left/right/top/bottom: 0 — not
+ * a percentage height, which does not resolve reliably when the frame's height comes from its content) and an Svg
+ * drawn at the frame's measured size in points. The frame's own solid fill covers the first frame before layout.
+ */
+export function Background({ width, height }: { width: number; height: number }) {
   return (
-    <Svg
-      width="100%"
-      height="100%"
-      viewBox="0 0 100 100"
-      preserveAspectRatio="none"
-      style={{ position: 'absolute', left: 0, top: 0 }}
-    >
-      <Defs>
-        <LinearGradient id="bg" x1="-0.12" y1="0.16" x2="0.68" y2="0.76">
-          <Stop offset="0" stopColor={SHARE_COLORS.gradientFrom} />
-          <Stop offset="1" stopColor={SHARE_COLORS.gradientTo} />
-        </LinearGradient>
-      </Defs>
-      <Rect width="100" height="100" fill="url(#bg)" />
-    </Svg>
+    <View testID="share-background" pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {width > 0 && height > 0 && (
+        <Svg width={width} height={height} viewBox="0 0 100 100" preserveAspectRatio="none">
+          <Defs>
+            <LinearGradient id="bg" x1="-0.12" y1="0.16" x2="0.68" y2="0.76">
+              <Stop offset="0" stopColor={SHARE_COLORS.gradientFrom} />
+              <Stop offset="1" stopColor={SHARE_COLORS.gradientTo} />
+            </LinearGradient>
+          </Defs>
+          <Rect width="100" height="100" fill="url(#bg)" />
+        </Svg>
+      )}
+    </View>
   );
 }
 
@@ -192,11 +201,25 @@ function BigTime({ label, numberSize, unitSize }: { label: string; numberSize: n
  */
 const ShareFrame = forwardRef<
   HostInstance,
-  { pill: string; hashtag: string; cardGap: number; cardPaddingTop: number; children: ReactNode }
->(function ShareFrame({ pill, hashtag, cardGap, cardPaddingTop, children }, ref) {
+  {
+    pill: string;
+    hashtag: string;
+    cardGap: number;
+    cardPaddingTop: number;
+    onLayout?: (e: LayoutChangeEvent) => void;
+    children: ReactNode;
+  }
+>(function ShareFrame({ pill, hashtag, cardGap, cardPaddingTop, onLayout, children }, ref) {
+  // Actual size of the frame (padding box = whole image), handed to the background as numbers.
+  const [size, setSize] = useState({ width: 0, height: 0 });
   return (
     <View
       ref={ref}
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout;
+        setSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+        onLayout?.(e);
+      }}
       collapsable={false}
       pointerEvents="none"
       accessibilityElementsHidden
@@ -207,12 +230,15 @@ const ShareFrame = forwardRef<
         top: 0,
         width: SHARE_IMAGE.width,
         overflow: 'hidden',
+        backgroundColor: SHARE_COLORS.gradientTo,
         padding: u(72),
         gap: u(40),
       }}
     >
-      <Background />
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: u(20) }}>
+      <Background width={size.width} height={size.height} />
+      <View
+        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: u(20) }}
+      >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: u(18) }}>
           <AppIcon size={u(60)} cornerRadius={44} />
           <Text
@@ -261,7 +287,12 @@ const ShareFrame = forwardRef<
 
       <View style={{ gap: u(8) }}>
         <Text
-          style={{ fontFamily: fontFamily.extraBold, fontSize: u(38), lineHeight: u(45.6), color: SHARE_COLORS.hashtag }}
+          style={{
+            fontFamily: fontFamily.extraBold,
+            fontSize: u(38),
+            lineHeight: u(45.6),
+            color: SHARE_COLORS.hashtag,
+          }}
         >
           {hashtag}
         </Text>
@@ -285,110 +316,141 @@ const BAR_MAX = 269; // px, tallest stack in Figma (木)
 const BAR_RADIUS = 14;
 
 /** Weekly share image (Figma 437:4359): label + 1日平均 chip, big total, stacked bars per weekday, folder rows. */
-export const ShareImageView = forwardRef<HostInstance, { model: ShareModel; colorFor: ColorFor }>(
-  function ShareImageView({ model, colorFor }, ref) {
-    const average = formatDuration(Math.floor(model.totalSeconds / 7));
-    return (
-      <ShareFrame ref={ref} pill={model.periodLabel} hashtag="#今週の積み上げ" cardGap={24} cardPaddingTop={44}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Text
-            style={{ fontFamily: fontFamily.extraBold, fontSize: u(34), lineHeight: u(40.8), color: SHARE_COLORS.textMuted }}
-          >
-            {`${model.scopeLabel === 'すべて' ? '今週' : model.scopeLabel}の学習時間`}
-          </Text>
-          <Chip>{`1日平均 ${average}`}</Chip>
-        </View>
-        <BigTime label={model.totalLabel} numberSize={130} unitSize={42} />
-        <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: u(18) }}>
-          {model.bars.map((bar) => (
-            <View key={bar.weekday} style={{ flex: 1, alignItems: 'center', gap: u(12) }}>
+export const ShareImageView = forwardRef<
+  HostInstance,
+  { model: ShareModel; colorFor: ColorFor; onLayout?: (e: LayoutChangeEvent) => void }
+>(function ShareImageView({ model, colorFor, onLayout }, ref) {
+  const average = formatDuration(Math.floor(model.totalSeconds / 7));
+  return (
+    <ShareFrame
+      ref={ref}
+      onLayout={onLayout}
+      pill={model.periodLabel}
+      hashtag="#今週の積み上げ"
+      cardGap={24}
+      cardPaddingTop={44}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Text
+          style={{
+            fontFamily: fontFamily.extraBold,
+            fontSize: u(34),
+            lineHeight: u(40.8),
+            color: SHARE_COLORS.textMuted,
+          }}
+        >
+          {`${model.scopeLabel === 'すべて' ? '今週' : model.scopeLabel}の学習時間`}
+        </Text>
+        <Chip>{`1日平均 ${average}`}</Chip>
+      </View>
+      <BigTime label={model.totalLabel} numberSize={130} unitSize={42} />
+      <View
+        style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: u(18) }}
+      >
+        {model.bars.map((bar) => (
+          <View key={bar.weekday} style={{ flex: 1, alignItems: 'center', gap: u(12) }}>
+            <View
+              style={{
+                height: u(BAR_MAX),
+                justifyContent: 'flex-end',
+                alignSelf: 'stretch',
+              }}
+            >
               <View
                 style={{
-                  height: u(BAR_MAX),
-                  justifyContent: 'flex-end',
-                  alignSelf: 'stretch',
+                  height: Math.max(0, bar.ratio * u(BAR_MAX)),
+                  borderRadius: u(BAR_RADIUS),
+                  overflow: 'hidden',
+                  flexDirection: 'column-reverse',
                 }}
               >
-                <View
-                  style={{
-                    height: Math.max(0, bar.ratio * u(BAR_MAX)),
-                    borderRadius: u(BAR_RADIUS),
-                    overflow: 'hidden',
-                    flexDirection: 'column-reverse',
-                  }}
-                >
-                  {bar.segments.map((s) => (
-                    <View
-                      key={s.folderId ?? 'none'}
-                      style={{ height: s.ratio * bar.ratio * u(BAR_MAX), backgroundColor: colorFor(s.folderId) }}
-                    />
-                  ))}
-                </View>
+                {bar.segments.map((s) => (
+                  <View
+                    key={s.folderId ?? 'none'}
+                    style={{
+                      height: s.ratio * bar.ratio * u(BAR_MAX),
+                      backgroundColor: colorFor(s.folderId),
+                    }}
+                  />
+                ))}
               </View>
-              <Text
-                style={{
-                  fontFamily: fontFamily.extraBold,
-                  fontSize: u(28),
-                  lineHeight: u(34),
-                  color: SHARE_COLORS.textMuted,
-                }}
-              >
-                {bar.weekday}
-              </Text>
             </View>
-          ))}
-        </View>
-        <BreakdownRows
-          rows={model.folderRows}
-          colorFor={colorFor}
-          fontSize={32}
-          gap={14}
-          emptyLabel="この週の学習記録はまだありません"
-        />
-      </ShareFrame>
-    );
-  },
-);
+            <Text
+              style={{
+                fontFamily: fontFamily.extraBold,
+                fontSize: u(28),
+                lineHeight: u(34),
+                color: SHARE_COLORS.textMuted,
+              }}
+            >
+              {bar.weekday}
+            </Text>
+          </View>
+        ))}
+      </View>
+      <BreakdownRows
+        rows={model.folderRows}
+        colorFor={colorFor}
+        fontSize={32}
+        gap={14}
+        emptyLabel="この週の学習記録はまだありません"
+      />
+    </ShareFrame>
+  );
+});
 
 /** Daily share image (Figma 437:4304): label, big total, proportional split bar, folder rows, divider, session chip. */
-export const DayShareImageView = forwardRef<HostInstance, { model: DayShareModel; colorFor: ColorFor }>(
-  function DayShareImageView({ model, colorFor }, ref) {
-    const total = model.folderRows.reduce((sum, r) => sum + r.seconds, 0);
-    return (
-      <ShareFrame ref={ref} pill={model.dateLabel} hashtag="#今日の積み上げ" cardGap={30} cardPaddingTop={52}>
-        <Text
-          style={{ fontFamily: fontFamily.extraBold, fontSize: u(34), lineHeight: u(40.8), color: SHARE_COLORS.textMuted }}
-        >
-          今日の学習時間
-        </Text>
-        <BigTime label={model.totalLabel} numberSize={180} unitSize={57.6} />
-        {total > 0 && (
-          <View style={{ flexDirection: 'row', gap: u(6) }}>
-            {model.folderRows.map((row) => (
-              <View
-                key={row.isOther ? 'other' : (row.folderId ?? 'none')}
-                style={{
-                  flex: row.seconds / total,
-                  height: u(24),
-                  borderRadius: u(12),
-                  backgroundColor: row.isOther ? SHARE_COLORS.other : colorFor(row.folderId),
-                }}
-              />
-            ))}
-          </View>
-        )}
-        <BreakdownRows
-          rows={model.folderRows}
-          colorFor={colorFor}
-          fontSize={36}
-          gap={22}
-          emptyLabel="この日の学習記録はまだありません"
-        />
-        <View style={{ height: u(2), backgroundColor: SHARE_COLORS.divider }} />
-        <View style={{ flexDirection: 'row', gap: u(16) }}>
-          <Chip>{model.sessionCountLabel}</Chip>
+export const DayShareImageView = forwardRef<
+  HostInstance,
+  { model: DayShareModel; colorFor: ColorFor; onLayout?: (e: LayoutChangeEvent) => void }
+>(function DayShareImageView({ model, colorFor, onLayout }, ref) {
+  const total = model.folderRows.reduce((sum, r) => sum + r.seconds, 0);
+  return (
+    <ShareFrame
+      ref={ref}
+      onLayout={onLayout}
+      pill={model.dateLabel}
+      hashtag="#今日の積み上げ"
+      cardGap={30}
+      cardPaddingTop={52}
+    >
+      <Text
+        style={{
+          fontFamily: fontFamily.extraBold,
+          fontSize: u(34),
+          lineHeight: u(40.8),
+          color: SHARE_COLORS.textMuted,
+        }}
+      >
+        今日の学習時間
+      </Text>
+      <BigTime label={model.totalLabel} numberSize={180} unitSize={57.6} />
+      {total > 0 && (
+        <View style={{ flexDirection: 'row', gap: u(6) }}>
+          {model.folderRows.map((row) => (
+            <View
+              key={row.isOther ? 'other' : (row.folderId ?? 'none')}
+              style={{
+                flex: row.seconds / total,
+                height: u(24),
+                borderRadius: u(12),
+                backgroundColor: row.isOther ? SHARE_COLORS.other : colorFor(row.folderId),
+              }}
+            />
+          ))}
         </View>
-      </ShareFrame>
-    );
-  },
-);
+      )}
+      <BreakdownRows
+        rows={model.folderRows}
+        colorFor={colorFor}
+        fontSize={36}
+        gap={22}
+        emptyLabel="この日の学習記録はまだありません"
+      />
+      <View style={{ height: u(2), backgroundColor: SHARE_COLORS.divider }} />
+      <View style={{ flexDirection: 'row', gap: u(16) }}>
+        <Chip>{model.sessionCountLabel}</Chip>
+      </View>
+    </ShareFrame>
+  );
+});

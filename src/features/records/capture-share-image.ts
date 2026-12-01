@@ -1,27 +1,33 @@
-import type { RefObject } from 'react';
-import type { HostInstance } from 'react-native';
+import { useCallback, useRef } from 'react';
+import type { HostInstance, LayoutChangeEvent } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 
-import { SHARE_IMAGE, shareImagePixelHeight } from './share-model';
+import { shareImagePixelSize, type ShareFrameSize } from './share-model';
 
-/** Measured height (pt) of the share view; its height follows the content. */
-function measureHeight(node: HostInstance): Promise<number> {
-  return new Promise((resolve, reject) => {
-    node.measure((_x, _y, _w, height) => {
-      if (height > 0) resolve(height);
-      else reject(new Error('share view has no height'));
-    });
-  });
+/**
+ * Captures only the off-screen share view (not the whole screen) as a PNG in the temp directory; returns its file URI.
+ *
+ * `captureRef`'s `width` / `height` SCALE the output (they do not crop), so both come from the same `onLayout` size
+ * of the frame multiplied by the same factor (3x): the aspect ratio of the image always equals the frame's.
+ */
+export async function captureShareImage(
+  ref: { current: HostInstance | null },
+  size: ShareFrameSize | null,
+): Promise<string> {
+  if (!ref.current) throw new Error('share view is not mounted');
+  if (!size) throw new Error('share view has not been laid out');
+  const { width, height } = shareImagePixelSize(size);
+  return captureRef(ref, { format: 'png', result: 'tmpfile', width, height });
 }
 
-/** Captures only the off-screen share view (not the whole screen) as a PNG in the temp directory; returns its file URI. */
-export async function captureShareImage(ref: RefObject<HostInstance | null>): Promise<string> {
-  if (!ref.current) throw new Error('share view is not mounted');
-  const height = await measureHeight(ref.current);
-  return captureRef(ref, {
-    format: 'png',
-    result: 'tmpfile',
-    width: SHARE_IMAGE.pixelWidth,
-    height: shareImagePixelHeight(height),
-  });
+/** Ref + `onLayout` to give to the share view (week / day), and the `capture` for the 共有 button. */
+export function useShareCapture() {
+  const ref = useRef<HostInstance>(null);
+  const size = useRef<ShareFrameSize | null>(null);
+  const onLayout = useCallback((e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    size.current = { width, height };
+  }, []);
+  const capture = useCallback(() => captureShareImage(ref, size.current), []);
+  return { frameRef: ref, onLayout, capture };
 }
