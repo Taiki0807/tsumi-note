@@ -20,12 +20,10 @@ import {
 type Props = {
   value: FolderColorValue;
   onChange: (key: FolderColorValue) => void;
-  /** マイカラー (`#RRGGBB`, newest first). The selected custom color is always shown even if missing here. */
+  /** マイカラー (`#RRGGBB`, newest first). The selected custom color is always shown first as a provisional swatch (not saved) even if missing here. */
   myColors?: readonly string[];
   /** マイカラー that live folders use: they cannot be removed. */
   lockedColors?: readonly string[];
-  /** Called with a color newly chosen in the system picker (before `onChange`). */
-  onAddMyColor?: (color: string) => void;
   onRemoveMyColor?: (color: string) => void;
 };
 
@@ -104,7 +102,6 @@ export function FolderColorPicker({
   onChange,
   myColors = [],
   lockedColors = [],
-  onAddMyColor,
   onRemoveMyColor,
 }: Props) {
   const colors = useTheme();
@@ -152,10 +149,7 @@ export function FolderColorPicker({
                   <CustomColorCell
                     key="custom"
                     value={value}
-                    onChange={(hex) => {
-                      onAddMyColor?.(hex);
-                      onChange(hex);
-                    }}
+                    onChange={onChange}
                   />
                 );
               }

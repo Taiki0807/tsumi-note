@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { Alert } from 'react-native';
 
@@ -11,9 +11,15 @@ import {
   rainbowColorAt,
 } from './folder-color-picker';
 
+const mockPickerChange: { current?: (hex: string) => void } = {};
+
 jest.mock('@expo/ui/swift-ui', () => {
   const { View } = jest.requireActual('react-native');
-  return { Host: View, ColorPicker: View };
+  const ColorPicker = (props: { onSelectionChange?: (hex: string) => void }) => {
+    mockPickerChange.current = props.onSelectionChange;
+    return <View />;
+  };
+  return { Host: View, ColorPicker };
 });
 
 // reanimated を使う実の確認シートは jest では読み込めないため、単純な代替に置き換える
@@ -143,6 +149,38 @@ describe('FolderColorPicker マイカラー', () => {
     await fireEvent(cell, 'longPress');
     expect(alert).toHaveBeenCalled();
     expect(screen.queryByText('外す')).toBeNull();
+    expect(onRemove).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
+});
+
+describe('FolderColorPicker 仮のスウォッチ', () => {
+  it('shows one provisional swatch first among my colors while dragging, and never saves', async () => {
+    const onChange = jest.fn();
+    const { rerender } = await render(
+      <FolderColorPicker value="primary" onChange={onChange} myColors={['#111111']} />,
+    );
+    for (const hex of ['#AA0000FF', '#AA1100FF', '#AA2200FF']) {
+      await act(async () => mockPickerChange.current?.(hex));
+    }
+    // The picker reports each value through onChange only (no persistence callback exists).
+    expect(onChange).toHaveBeenCalledTimes(3);
+    expect(onChange).toHaveBeenLastCalledWith('#AA2200');
+    await rerender(<FolderColorPicker value="#AA2200" onChange={onChange} myColors={['#111111']} />);
+    const radios = screen.getAllByRole('radio');
+    // 10 palette + provisional + #111111 + the + cell
+    expect(radios).toHaveLength(13);
+    expect(radios[10]!.props.accessibilityLabel).toBe('カスタムカラー #AA2200');
+    expect(radios[10]!.props.accessibilityState).toEqual({ selected: true });
+    expect(radios[11]!.props.accessibilityLabel).toBe('カスタムカラー #111111');
+  });
+
+  it('long-pressing the provisional swatch does not open the remove sheet', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const onRemove = jest.fn();
+    await render(<FolderColorPicker value="#AA2200" onChange={() => undefined} onRemoveMyColor={onRemove} />);
+    await fireEvent(screen.getByLabelText('カスタムカラー #AA2200'), 'longPress');
+    expect(alert).toHaveBeenCalled();
     expect(onRemove).not.toHaveBeenCalled();
     alert.mockRestore();
   });
