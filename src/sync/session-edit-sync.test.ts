@@ -86,6 +86,18 @@ describe('学習記録の編集の同期', () => {
     expect(b.repos.studySessions.listSince(0)).toEqual([]);
   });
 
+  it('削除は outbox に積まれ、push に含まれる', async () => {
+    const { a, ca } = setup();
+    a.repos.studySessions.record({ id: 's1', folderId: null, startedAt: 1, endedAt: 61_000 });
+    await a.sync(ca.transport);
+    expect(countPending(a.db)).toBe(0);
+    a.tick();
+    a.repos.studySessions.softDelete('s1');
+    expect(countPending(a.db)).toBe(1);
+    expect((await a.sync(ca.transport)).pushed).toBe(1);
+    expect(countPending(a.db)).toBe(0);
+  });
+
   it('フォルダーの色も同期される', async () => {
     const { a, b, ca, cb } = setup();
     const f = a.repos.folders.create({ name: 'F', color: 'rose' });

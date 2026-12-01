@@ -41,7 +41,13 @@ export function useEditSession(sessionId: string) {
     });
     return updated ? result : { ok: false, error: 'この記録は見つかりませんでした' };
   };
-  return { folders, session, save };
+  /** 削除は Tombstone(`softDelete`)。同期では deletedAt 付きの変更として送られる。 */
+  const remove = (): boolean => {
+    if (!session) return false;
+    repos.studySessions.softDelete(sessionId);
+    return true;
+  };
+  return { folders, session, save, remove };
 }
 
 /** 「記録を追加」 (Figma 02c): registers a session without the timer. Validated again against the real clock. */

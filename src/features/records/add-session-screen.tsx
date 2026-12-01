@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
-import { BottomSheet, Button } from '@/components/form-ui';
+import { BottomSheet, Button, ConfirmDeleteSheet } from '@/components/form-ui';
 import { Icon } from '@/components/icons';
 import { fontFamily, typography, useTheme } from '@/design';
 import { FolderPickerSheet } from '@/features/timer/folder-picker-sheet';
@@ -154,6 +154,7 @@ export function AddSessionScreen() {
   const [error, setError] = useState<string | null>(null);
   const [pickingFolder, setPickingFolder] = useState(false);
   const [pickingDay, setPickingDay] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   // A past day outside the last 7 stays selectable when we were sent here from its daily screen.
   const dayOptions = days.includes(dayStart) ? days : [dayStart, ...days];
@@ -168,6 +169,11 @@ export function AddSessionScreen() {
       : adding.add({ dayStart, start, end, folderId });
     if (result.ok) router.back();
     else setError(result.error);
+  };
+
+  const confirmDelete = () => {
+    setConfirmingDelete(false);
+    if (editing.remove()) router.back();
   };
 
   return (
@@ -255,6 +261,34 @@ export function AddSessionScreen() {
         label={isEdit ? '保存する' : '記録する'}
         onPress={submit}
         disabled={!preview.ok || (isEdit && !session)}
+      />
+      {isEdit && (
+        // 未デザイン: 目標の削除(Figma Button/目標を削除)と同じ44ptのテキストボタン + 削除確認シート
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setConfirmingDelete(true)}
+          disabled={!session}
+          style={{
+            height: 44,
+            alignSelf: 'flex-start',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 16,
+          }}
+        >
+          <Icon name="trash" size={18} color={colors.danger} strokeWidth={2} />
+          <Text style={{ fontFamily: fontFamily.extraBold, ...typography.bodySm, color: colors.danger }}>
+            この記録を削除
+          </Text>
+        </Pressable>
+      )}
+      <ConfirmDeleteSheet
+        visible={confirmingDelete && isEdit}
+        title="この記録を削除しますか？"
+        message="この学習記録を削除します。一覧・グラフ・合計・目標の進捗からも消えます。元に戻すことはできません。"
+        onCancel={() => setConfirmingDelete(false)}
+        onConfirm={confirmDelete}
       />
 
       <FolderPickerSheet
