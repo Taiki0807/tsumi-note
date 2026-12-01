@@ -40,9 +40,10 @@ const CARD_SHADOW = {
 function Background() {
   return (
     <Svg
-      width={SHARE_IMAGE.width}
-      height={SHARE_IMAGE.height}
-      viewBox={`0 0 ${SHARE_IMAGE.width} ${SHARE_IMAGE.height}`}
+      width="100%"
+      height="100%"
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
       style={{ position: 'absolute', left: 0, top: 0 }}
     >
       <Defs>
@@ -51,7 +52,7 @@ function Background() {
           <Stop offset="1" stopColor={SHARE_COLORS.gradientTo} />
         </LinearGradient>
       </Defs>
-      <Rect width={SHARE_IMAGE.width} height={SHARE_IMAGE.height} fill="url(#bg)" />
+      <Rect width="100" height="100" fill="url(#bg)" />
     </Svg>
   );
 }
@@ -148,11 +149,22 @@ function BreakdownRows({
   );
 }
 
+/** Nunito ExtraBold ascent+descent is ~1.36em; a line box of `fontSize` clips the top of the glyphs on iOS. */
+const BIG_TIME_LINE_HEIGHT = 1.4;
+
 /** "9時間40分" → numbers 130/180px, units 42/57.6px (baseline aligned). */
 function BigTime({ label, numberSize, unitSize }: { label: string; numberSize: number; unitSize: number }) {
   const parts = label.match(/(\d+|[^\d]+)/g) ?? [label];
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: u(6) }}>
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'baseline',
+        gap: u(6),
+        // The taller line box (see below) is cancelled out so the layout keeps Figma's spacing.
+        marginVertical: -u((numberSize * (BIG_TIME_LINE_HEIGHT - 1)) / 2),
+      }}
+    >
       {parts.map((part, i) => {
         const isNumber = /^\d+$/.test(part);
         const size = isNumber ? numberSize : unitSize;
@@ -162,7 +174,7 @@ function BigTime({ label, numberSize, unitSize }: { label: string; numberSize: n
             style={{
               fontFamily: isNumber ? fontFamily.numeric : fontFamily.extraBold,
               fontSize: u(size),
-              lineHeight: u(size),
+              lineHeight: u(size * BIG_TIME_LINE_HEIGHT),
               color: SHARE_COLORS.text,
             }}
           >
@@ -175,7 +187,7 @@ function BigTime({ label, numberSize, unitSize }: { label: string; numberSize: n
 }
 
 /**
- * Common layout of every share image (Figma 04 · App Store): fixed 360x450 pt (= 1080x1350 px at 3x) placed outside
+ * Common layout of every share image (Figma 04 · App Store): 360 pt wide (= 1080 px at 3x), height follows the content, placed outside
  * the visible area. Gradient background, header (brand + date pill), one white card (`children`) and the footer.
  */
 const ShareFrame = forwardRef<
@@ -194,7 +206,6 @@ const ShareFrame = forwardRef<
         left: -SHARE_IMAGE.width - 100,
         top: 0,
         width: SHARE_IMAGE.width,
-        height: SHARE_IMAGE.height,
         overflow: 'hidden',
         padding: u(72),
         gap: u(40),

@@ -1,5 +1,5 @@
 import { buildWeeklyRecord } from './records-logic';
-import { buildShareModel, formatDuration, MAX_SHARE_FOLDER_ROWS } from './share-model';
+import { buildShareModel, formatDuration, MAX_SHARE_FOLDER_ROWS, SHARE_IMAGE, shareImagePixelHeight } from './share-model';
 
 const weekStart = new Date(2026, 8, 7).getTime(); // Mon 9/7
 const at = (dayOffset: number, hour = 10) => new Date(2026, 8, 7 + dayOffset, hour).getTime();
@@ -75,5 +75,16 @@ describe('buildShareModel', () => {
     expect(empty.folderRows).toEqual([]);
     expect(empty.totalLabel).toBe('0分');
     expect(empty.diffLabel).toBeNull();
+  });
+});
+
+describe('shareImagePixelHeight', () => {
+  it('keeps the 1080px width and scales the measured height by 3', () => {
+    expect(SHARE_IMAGE.pixelWidth).toBe(1080);
+    expect(shareImagePixelHeight(300)).toBe(900);
+    expect(shareImagePixelHeight(412.4)).toBe(1237);
+  });
+  it('never returns less than 1px', () => {
+    expect(shareImagePixelHeight(0)).toBe(1);
   });
 });
